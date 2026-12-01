@@ -54,6 +54,9 @@ export type ClientCard = {
 // literal) so future re-introduction of multiple tiers wouldn't be a
 // type rename.
 export type QuietTier = "7-37";
+// Status tabs. The first three are the mutually exclusive activity
+// buckets; Signed cuts across them (signed fee agreement on file).
+type ClientTab = "active" | "quiet" | "inactive" | "signed";
 type QuietCard = ClientCard & { quietTier: QuietTier };
 
 const QUIET_TIER_LABEL: Record<QuietTier, string> = {
@@ -316,6 +319,7 @@ export function ClientsView({
   activeCards,
   inactiveCards,
   quietCards = [],
+  signedCards = [],
   initialView = "grid",
   error = null,
   otherUserId = null,
@@ -324,13 +328,16 @@ export function ClientsView({
   activeCards: ClientCard[];
   inactiveCards: ClientCard[];
   quietCards?: QuietCard[];
+  // Every client with a signed fee agreement on file, regardless of
+  // activity bucket. Powers the Signed tab.
+  signedCards?: ClientCard[];
   initialView?: ViewKind;
   verifiedCount?: number;
   error?: string | null;
   otherUserId?: string | null;
   otherUserName?: string | null;
 }) {
-  const [tab, setTab] = useState<"active" | "quiet" | "inactive">("active");
+  const [tab, setTab] = useState<ClientTab>("active");
   const [query, setQuery] = useState("");
   const [view, setView] = useState<ViewKind>(initialView);
   // Owner scope: default to the signed-in user's own clients. "All"
@@ -347,9 +354,16 @@ export function ClientsView({
   const visibleActive = byScope(activeCards);
   const visibleQuiet = byScope(quietCards);
   const visibleInactive = byScope(inactiveCards);
+  const visibleSigned = byScope(signedCards);
 
   const cards: ClientCard[] =
-    tab === "active" ? visibleActive : tab === "quiet" ? visibleQuiet : visibleInactive;
+    tab === "active"
+      ? visibleActive
+      : tab === "quiet"
+        ? visibleQuiet
+        : tab === "inactive"
+          ? visibleInactive
+          : visibleSigned;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return cards;
@@ -376,7 +390,7 @@ export function ClientsView({
           the tab strip. */}
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <TabStrip<"active" | "quiet" | "inactive">
+        <TabStrip<ClientTab>
           ariaLabel="Client status"
           activeId={tab}
           onChange={setTab}
@@ -384,6 +398,7 @@ export function ClientsView({
             { id: "active", label: "Active", count: visibleActive.length },
             { id: "quiet", label: "Quiet", count: visibleQuiet.length },
             { id: "inactive", label: "Inactive", count: visibleInactive.length },
+            { id: "signed", label: "Signed", count: visibleSigned.length },
           ]}
         />
 

@@ -441,7 +441,12 @@ export default async function ClientsPage({
   // of Active.
   const activeCards = all.filter((c) => c.bucket === "active").sort(sortFn);
   const inactiveCards = all.filter((c) => c.bucket === "inactive").sort(sortFn);
-  const verifiedCount = all.filter((c) => c.isVerified).length;
+  // Signed tab: every client with a signed fee agreement on file, across
+  // all three activity buckets. isVerified is the one definition of
+  // "signed" (uploaded agreement, Overview toggle, or legacy RF signal) -
+  // see getClientsForOrg.
+  const signedCards = all.filter((c) => c.isVerified).sort(sortFn);
+  const verifiedCount = signedCards.length;
 
   // Quiet tab — every Quiet card now carries the single "7-37 days
   // quiet" tier (the only Quiet band under the revised spec).
@@ -461,6 +466,7 @@ export default async function ClientsPage({
       activeCards={activeCards}
       inactiveCards={inactiveCards}
       quietCards={quietCards}
+      signedCards={signedCards}
       initialView={initialView}
       verifiedCount={verifiedCount}
       error={error}

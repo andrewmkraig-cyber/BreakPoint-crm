@@ -123,6 +123,10 @@ export async function getClientsForOrg(): Promise<ClientListRow[]> {
       // the SAME field (see feePct below) so a fee set in Ace shows on the
       // /clients cards, not just the detail page.
       feePct: true,
+      // Overview "Fee agreement signed" toggle. Folded into isVerified so a
+      // client marked signed without an uploaded PDF still counts as signed
+      // on /clients (shield + Signed tab).
+      feeAgreementSigned: true,
       raw: true,
       ownerId: true,
       owner: { select: { name: true } },
@@ -201,12 +205,15 @@ export async function getClientsForOrg(): Promise<ClientListRow[]> {
     const fileWithAgreement = Array.isArray(raw?.files)
       ? raw!.files!.some((f) => typeof f?.filename === "string" && f.filename.toLowerCase().includes("agreement"))
       : false;
-    // Ace-native uploaded agreement is PRIMARY (matches the detail page);
-    // legacy RF custom-field / file signals stay as back-compat fallback
-    // for clients that predate Ace-native uploads.
+    // Ace-native uploaded agreement is PRIMARY (matches the detail page),
+    // then the Overview's feeAgreementSigned toggle; legacy RF custom-field
+    // / file signals stay as back-compat fallback for clients that predate
+    // Ace-native uploads. This is the ONE definition of "signed agreement
+    // on file" for the list: the shield and the Signed tab both read it.
     const hasAceAgreement =
       agreementClientIds.has(r.id) || (r.legacyRfId != null && agreementRfIds.has(r.legacyRfId));
-    const isVerified = hasAceAgreement || Boolean(signed) || fileWithAgreement;
+    const isVerified =
+      hasAceAgreement || r.feeAgreementSigned === true || Boolean(signed) || fileWithAgreement;
 
     // Canonical Neon column FIRST (set by updateClientCompany + agreement
     // auto-fill, and what the Overview shows); fall back to the legacy RF
