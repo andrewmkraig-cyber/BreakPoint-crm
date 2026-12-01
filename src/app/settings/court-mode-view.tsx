@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 
 // Two-axis Court Mode picker:
 //   Top row  — Light / Dark theme (sun + moon).
-//   Surface grid — Hard / Clay / Grass / Night, each rendered as a
+//   Surface grid — Hard / Clay / Grass / Night plus the Cleveland set
+//   (Dawg Pound / Wine & Gold / Lakefront), each rendered as a
 //   bordered card with a mini app-shell mock on the left and the
 //   surface name on the right. Active state lights the card green
 //   (border + tint + brighter foreground). Night carries a small
@@ -113,6 +114,69 @@ const NIGHT_DARK: Palette = {
   border: "#23252A",
 };
 
+// Cleveland set (Ace 104.0). Mirrors the globals.css blocks of the same name.
+const DAWG_LIGHT: Palette = {
+  bg: "#FBF7F3",
+  sidebar: "#311D00",
+  sidebarFg: "#FFFFFF",
+  // Brown slab: the dot reads as the bright Browns-orange rail.
+  sidebarMark: "#FF3C00",
+  fg: "#2A1B0E",
+  fgMuted: "#6E5A4A",
+  accent: "#C2410C",
+  border: "#E6DBD1",
+};
+const DAWG_DARK: Palette = {
+  bg: "#150F0A",
+  sidebar: "#2A1A08",
+  sidebarFg: "#F7F0E9",
+  fg: "#F7F0E9",
+  fgMuted: "#CDBBA9",
+  accent: "#FF6A33",
+  border: "#3A2C21",
+};
+const WINE_LIGHT: Palette = {
+  bg: "#FAF6F7",
+  sidebar: "#4A0A22",
+  sidebarFg: "#FFFFFF",
+  // Wine accent would vanish on the wine slab, so the dot is the gold rail.
+  sidebarMark: "#FDBB30",
+  fg: "#2A1620",
+  fgMuted: "#6E5361",
+  accent: "#860038",
+  border: "#E5D8DD",
+};
+const WINE_DARK: Palette = {
+  bg: "#120A0E",
+  sidebar: "#3A0A1C",
+  sidebarFg: "#F7EEF2",
+  sidebarMark: "#FDBB30",
+  fg: "#F7EEF2",
+  fgMuted: "#CEB7C1",
+  accent: "#D94F7E",
+  border: "#35222B",
+};
+const LAKE_LIGHT: Palette = {
+  bg: "#F4F8FA",
+  sidebar: "#0B2A3F",
+  sidebarFg: "#FFFFFF",
+  // Deep teal sinks into the navy slab; use the bright teal rail.
+  sidebarMark: "#2DD4BF",
+  fg: "#0F1F2B",
+  fgMuted: "#4A5E6C",
+  accent: "#0F766E",
+  border: "#D5E0E7",
+};
+const LAKE_DARK: Palette = {
+  bg: "#0A1319",
+  sidebar: "#0B2A3F",
+  sidebarFg: "#EEF4F7",
+  fg: "#EEF4F7",
+  fgMuted: "#AFC0CB",
+  accent: "#2DD4BF",
+  border: "#1F3240",
+};
+
 const SURFACES: Array<{
   id: CourtSurface;
   label: string;
@@ -123,6 +187,9 @@ const SURFACES: Array<{
   { id: "clay",  label: "Clay Court",  palettes: { light: CLAY_LIGHT,  dark: CLAY_DARK  } },
   { id: "grass", label: "Grass Court", palettes: { light: GRASS_LIGHT, dark: GRASS_DARK } },
   { id: "night", label: "Night Court", palettes: { light: NIGHT_LIGHT, dark: NIGHT_DARK  }, accentDot: "#5A9642" },
+  { id: "dawg",  label: "Dawg Pound",  palettes: { light: DAWG_LIGHT,  dark: DAWG_DARK  } },
+  { id: "wine",  label: "Wine & Gold", palettes: { light: WINE_LIGHT,  dark: WINE_DARK  } },
+  { id: "lake",  label: "Lakefront",   palettes: { light: LAKE_LIGHT,  dark: LAKE_DARK  } },
 ];
 
 export function CourtModeView() {

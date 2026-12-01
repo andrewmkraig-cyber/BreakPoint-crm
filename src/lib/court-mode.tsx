@@ -30,10 +30,21 @@ import { setAutoNightMode as persistAutoNightMode } from "@/app/settings/appeara
 // cards (Night Light), dark = the original charcoal-and-graphite
 // palette (Night Dark). globals.css carries separate token blocks
 // for each pair.
-export type CourtSurface = "hard" | "clay" | "grass" | "night";
+// Ace 104.0 adds the Cleveland set: "dawg" (Dawg Pound, Browns brown +
+// orange), "wine" (Wine & Gold, Cavs wine + gold) and "lake" (Lakefront,
+// Lake Erie navy + teal). Each has a light + dark block in globals.css.
+export type CourtSurface = "hard" | "clay" | "grass" | "night" | "dawg" | "wine" | "lake";
 export type CourtTheme = "light" | "dark";
 
-const SURFACES: readonly CourtSurface[] = ["hard", "clay", "grass", "night"] as const;
+const SURFACES: readonly CourtSurface[] = [
+  "hard",
+  "clay",
+  "grass",
+  "night",
+  "dawg",
+  "wine",
+  "lake",
+] as const;
 const THEMES: readonly CourtTheme[] = ["light", "dark"] as const;
 
 const SURFACE_KEY = "ace-court-surface";
@@ -345,5 +356,5 @@ export function useCourtMode(): CourtModeContextShape {
 // the legacy "courtMode" migration inline so the very first render
 // after the upgrade reads correctly.
 export const COURT_MODE_PRE_HYDRATION_SCRIPT = `
-(function(){try{var ls=window.localStorage;var legacy=ls.getItem('courtMode');var s,t;if(legacy){s=legacy==='clay'?'clay':legacy==='grass'?'grass':'hard';t=(legacy==='clay'||legacy==='grass')?'dark':'light';ls.setItem('ace-court-surface',s);ls.setItem('ace-court-theme',t);ls.removeItem('courtMode');}else{s=ls.getItem('ace-court-surface')||'hard';t=ls.getItem('ace-court-theme')||'light';}if(['hard','clay','grass','night'].indexOf(s)<0)s='hard';document.documentElement.setAttribute('data-surface',s);document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+(function(){try{var ls=window.localStorage;var legacy=ls.getItem('courtMode');var s,t;if(legacy){s=legacy==='clay'?'clay':legacy==='grass'?'grass':'hard';t=(legacy==='clay'||legacy==='grass')?'dark':'light';ls.setItem('ace-court-surface',s);ls.setItem('ace-court-theme',t);ls.removeItem('courtMode');}else{s=ls.getItem('ace-court-surface')||'hard';t=ls.getItem('ace-court-theme')||'light';}if(['hard','clay','grass','night','dawg','wine','lake'].indexOf(s)<0)s='hard';document.documentElement.setAttribute('data-surface',s);document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
 `.trim();

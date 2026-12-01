@@ -33,7 +33,8 @@
 }
 
 /*
-  Court Mode tokens — 4 surfaces x 2 themes = 8 palettes.
+  Court Mode tokens — 7 surfaces x 2 themes = 14 palettes
+  (4 tennis courts + the 3-palette Cleveland set).
   Selectors target <html data-surface="..." data-theme="...">.
   Tailwind bg-court-* utilities pull from these CSS variables.
   Values stored as R G B so Tailwind alpha-value placeholder resolves.
@@ -504,6 +505,327 @@ html[data-surface='night'][data-theme='dark'],
   --court-badge-bg:                  42  27  58; /* preserved (unused) */
 
   --brand:                          123 184  91;
+  --brand-light:                    156 214 131;
+}
+
+/* ============================================================
+   CLEVELAND SET (added Ace 104.0) — three non-tennis palettes
+   alongside the four courts. Same 39-token contract as every
+   block above; brand green stays BreakPoint's identity color on
+   all of them, only the accent / chrome family changes. Every one
+   runs a dark sidebar slab in Light, so the Hard/Clay light-sidebar
+   halo overrides further down do not apply here.
+   ============================================================ */
+
+/* DAWG POUND · LIGHT — Browns brown slab, orange accent, warm off-white page */
+html[data-surface='dawg'][data-theme='light'] {
+  --court-bg:                       251 247 243; /* #FBF7F3 — warm off-white */
+  --court-surface:                  255 255 255; /* #FFFFFF */
+  /* Chart series (categorical, fixed order, validated for CVD + contrast on
+     this surface via the dataviz palette validator). Consumed by the
+     Placements pie charts as rgb(var(--court-series-N)). Never cycle past 6:
+     extra slices fold into "Other". */
+  --court-series-1:                  42 120 214; /* #2A78D6 blue */
+  --court-series-2:                 235 104  52; /* #EB6834 orange */
+  --court-series-3:                  27 175 122; /* #1BAF7A aqua */
+  --court-series-4:                 237 161   0; /* #EDA100 yellow */
+  --court-series-5:                 232 123 164; /* #E87BA4 magenta */
+  --court-series-6:                   0 131   0; /* #008300 green */
+  /* Ordinal ramp (one hue, nearest-surface step first). Offer-to-Start
+     buckets: shorter gap = lighter step. */
+  --court-ordinal-1:                134 182 239; /* #86B6EF */
+  --court-ordinal-2:                 85 152 231; /* #5598E7 */
+  --court-ordinal-3:                 42 120 214; /* #2A78D6 */
+  --court-ordinal-4:                 28  92 171; /* #1C5CAB */
+  --court-surface-subtle:           246 239 232; /* #F6EFE8 */
+  --court-border:                   230 219 209; /* #E6DBD1 */
+  --court-border-soft:              240 231 223; /* #F0E7DF */
+  --court-fg:                        42  27  14; /* #2A1B0E */
+  --court-fg-muted:                 110  90  74; /* #6E5A4A */
+  --court-fg-dim:                   160 143 128; /* #A08F80 */
+  --court-accent:                   194  65  12; /* #C2410C — Browns orange, deepened so white text and links clear contrast */
+  --court-accent-dark:              154  52  18; /* #9A3412 */
+  --court-accent-tint:              253 232 220; /* #FDE8DC */
+  --court-accent-border:            240 179 148; /* #F0B394 */
+
+  --court-sidebar-bg:                49  29   0; /* #311D00 — Browns brown slab */
+  --court-sidebar-border:            74  50  20; /* #4A3214 */
+  --court-sidebar-fg:               255 255 255; /* #FFFFFF */
+  --court-sidebar-fg-muted:         217 199 180; /* #D9C7B4 */
+  --court-sidebar-fg-dim:           168 148 128; /* #A89480 */
+  --court-sidebar-icon:             217 199 180; /* #D9C7B4 */
+  --court-sidebar-active-bg:        rgba(255, 60, 0, 0.22); /* orange wash over the brown slab */
+  --court-sidebar-active-fg:        255 255 255; /* #FFFFFF */
+  --court-sidebar-card:              70  48  26; /* #46301A — raised brown panel over #311D00 sidebar */
+  --court-sidebar-rail:             255  60   0; /* #FF3C00 — Browns orange rail */
+
+  --court-brand:                     90 150  66; /* #5A9642 — BreakPoint green stays the brand on every court */
+  --court-brand-dark:                63 112  48; /* #3F7030 */
+  --court-brand-tint:               232 240 226; /* #E8F0E2 */
+
+  --court-badge:                    rgb(253 232 220); /* #FDE8DC — soft orange wash */
+  --court-badge-fg:                 154  52  18; /* #9A3412 */
+  --court-badge-bg:                 253 232 220; /* matches badge */
+
+  --brand:                           90 150  66; /* legacy alias — prefer --court-brand */
+}
+
+/* DAWG POUND · DARK — near-black brown canvas, orange accent */
+html[data-surface='dawg'][data-theme='dark'] {
+  --court-bg:                        21  15  10; /* #150F0A — near-black brown */
+  --court-surface:                   31  23  17; /* #1F1711 */
+  /* Chart series: same six hues re-stepped for the dark surface (validated,
+     not an automatic flip). See the light block for the rules. */
+  --court-series-1:                  57 135 229; /* #3987E5 blue */
+  --court-series-2:                 217  89  38; /* #D95926 orange */
+  --court-series-3:                  25 158 112; /* #199E70 aqua */
+  --court-series-4:                 201 133   0; /* #C98500 yellow */
+  --court-series-5:                 213  81 129; /* #D55181 magenta */
+  --court-series-6:                   0 131   0; /* #008300 green */
+  /* Ordinal ramp for dark: nearest-surface (darkest) step first. */
+  --court-ordinal-1:                 28  92 171; /* #1C5CAB */
+  --court-ordinal-2:                 57 135 229; /* #3987E5 */
+  --court-ordinal-3:                109 167 236; /* #6DA7EC */
+  --court-ordinal-4:                158 197 244; /* #9EC5F4 */
+  --court-surface-subtle:            26  19  13; /* #1A130D */
+  --court-border:                    58  44  33; /* #3A2C21 */
+  --court-border-soft:               45  34  24; /* #2D2218 */
+  --court-fg:                       247 240 233; /* #F7F0E9 */
+  --court-fg-muted:                 205 187 169; /* #CDBBA9 */
+  --court-fg-dim:                   156 139 121; /* #9C8B79 */
+  --court-accent:                   255 106  51; /* #FF6A33 — Browns orange lifted for the dark canvas */
+  --court-accent-dark:              255 154 115; /* #FF9A73 — lighter step for hover/link compat */
+  --court-accent-tint:               74  36  18; /* #4A2412 — active-nav wash */
+  --court-accent-border:            138  67  32; /* #8A4320 */
+
+  --court-sidebar-bg:                42  26   8; /* #2A1A08 — brown slab */
+  --court-sidebar-border:            62  43  20; /* #3E2B14 */
+  --court-sidebar-fg:               247 240 233; /* #F7F0E9 */
+  --court-sidebar-fg-muted:         217 199 180; /* #D9C7B4 */
+  --court-sidebar-fg-dim:           168 148 128; /* #A89480 */
+  --court-sidebar-icon:             217 199 180; /* #D9C7B4 */
+  --court-sidebar-active-bg:        rgba(255, 106, 51, 0.18); /* orange wash */
+  --court-sidebar-active-fg:        255 179 153; /* #FFB399 */
+  --court-sidebar-card:              58  40  20; /* #3A2814 — raised panel over #2A1A08 sidebar */
+  --court-sidebar-rail:             255 106  51; /* #FF6A33  */
+
+  --court-brand:                    123 184  91; /* #7BB85B — BreakPoint green stays the brand on every court */
+  --court-brand-dark:               156 214 131; /* #9CD683 */
+  --court-brand-tint:                31  42  24; /* #1F2A18 */
+
+  --court-badge:                    rgba(255, 106, 51, 0.20); /* tinted orange */
+  --court-badge-fg:                 255 179 153; /* #FFB399 */
+  --court-badge-bg:                  42  27  58; /* preserved (unused) */
+
+  --brand:                          123 184  91; /* legacy alias */
+  --brand-light:                    156 214 131;
+}
+
+/* WINE & GOLD · LIGHT — deep wine slab, gold rail, wine accent on rose-white */
+html[data-surface='wine'][data-theme='light'] {
+  --court-bg:                       250 246 247; /* #FAF6F7 — faint rose-white */
+  --court-surface:                  255 255 255; /* #FFFFFF */
+  /* Chart series (categorical, fixed order, validated for CVD + contrast on
+     this surface via the dataviz palette validator). Consumed by the
+     Placements pie charts as rgb(var(--court-series-N)). Never cycle past 6:
+     extra slices fold into "Other". */
+  --court-series-1:                  42 120 214; /* #2A78D6 blue */
+  --court-series-2:                 235 104  52; /* #EB6834 orange */
+  --court-series-3:                  27 175 122; /* #1BAF7A aqua */
+  --court-series-4:                 237 161   0; /* #EDA100 yellow */
+  --court-series-5:                 232 123 164; /* #E87BA4 magenta */
+  --court-series-6:                   0 131   0; /* #008300 green */
+  /* Ordinal ramp (one hue, nearest-surface step first). Offer-to-Start
+     buckets: shorter gap = lighter step. */
+  --court-ordinal-1:                134 182 239; /* #86B6EF */
+  --court-ordinal-2:                 85 152 231; /* #5598E7 */
+  --court-ordinal-3:                 42 120 214; /* #2A78D6 */
+  --court-ordinal-4:                 28  92 171; /* #1C5CAB */
+  --court-surface-subtle:           245 237 240; /* #F5EDF0 */
+  --court-border:                   229 216 221; /* #E5D8DD */
+  --court-border-soft:              239 229 233; /* #EFE5E9 */
+  --court-fg:                        42  22  32; /* #2A1620 */
+  --court-fg-muted:                 110  83  97; /* #6E5361 */
+  --court-fg-dim:                   158 138 147; /* #9E8A93 */
+  --court-accent:                   134   0  56; /* #860038 — Cavs wine */
+  --court-accent-dark:               92   0  38; /* #5C0026 */
+  --court-accent-tint:              248 228 236; /* #F8E4EC */
+  --court-accent-border:            220 165 187; /* #DCA5BB */
+
+  --court-sidebar-bg:                74  10  34; /* #4A0A22 — deep wine slab */
+  --court-sidebar-border:            95  26  51; /* #5F1A33 */
+  --court-sidebar-fg:               255 255 255; /* #FFFFFF */
+  --court-sidebar-fg-muted:         228 198 210; /* #E4C6D2 */
+  --court-sidebar-fg-dim:           186 146 163; /* #BA92A3 */
+  --court-sidebar-icon:             228 198 210; /* #E4C6D2 */
+  --court-sidebar-active-bg:        rgba(253, 187, 48, 0.18); /* gold wash over the wine slab */
+  --court-sidebar-active-fg:        253 187  48; /* #FDBB30 */
+  --court-sidebar-card:              95  26  51; /* #5F1A33 — raised wine panel over #4A0A22 sidebar */
+  --court-sidebar-rail:             253 187  48; /* #FDBB30 — Cavs gold rail */
+
+  --court-brand:                     90 150  66; /* #5A9642 — BreakPoint green stays the brand on every court */
+  --court-brand-dark:                63 112  48; /* #3F7030 */
+  --court-brand-tint:               232 240 226; /* #E8F0E2 */
+
+  --court-badge:                    rgb(254 243 214); /* #FEF3D6 — soft gold wash */
+  --court-badge-fg:                 122  82   0; /* #7A5200 */
+  --court-badge-bg:                 254 243 214; /* matches badge */
+
+  --brand:                           90 150  66; /* legacy alias — prefer --court-brand */
+}
+
+/* WINE & GOLD · DARK — near-black wine canvas, rose accent, gold rail */
+html[data-surface='wine'][data-theme='dark'] {
+  --court-bg:                        18  10  14; /* #120A0E — near-black wine */
+  --court-surface:                   28  17  22; /* #1C1116 */
+  /* Chart series: same six hues re-stepped for the dark surface (validated,
+     not an automatic flip). See the light block for the rules. */
+  --court-series-1:                  57 135 229; /* #3987E5 blue */
+  --court-series-2:                 217  89  38; /* #D95926 orange */
+  --court-series-3:                  25 158 112; /* #199E70 aqua */
+  --court-series-4:                 201 133   0; /* #C98500 yellow */
+  --court-series-5:                 213  81 129; /* #D55181 magenta */
+  --court-series-6:                   0 131   0; /* #008300 green */
+  /* Ordinal ramp for dark: nearest-surface (darkest) step first. */
+  --court-ordinal-1:                 28  92 171; /* #1C5CAB */
+  --court-ordinal-2:                 57 135 229; /* #3987E5 */
+  --court-ordinal-3:                109 167 236; /* #6DA7EC */
+  --court-ordinal-4:                158 197 244; /* #9EC5F4 */
+  --court-surface-subtle:            23  13  18; /* #170D12 */
+  --court-border:                    53  34  43; /* #35222B */
+  --court-border-soft:               42  26  33; /* #2A1A21 */
+  --court-fg:                       247 238 242; /* #F7EEF2 */
+  --court-fg-muted:                 206 183 193; /* #CEB7C1 */
+  --court-fg-dim:                   156 134 145; /* #9C8691 */
+  --court-accent:                   217  79 126; /* #D94F7E — wine lifted to rose for the dark canvas */
+  --court-accent-dark:              236 130 166; /* #EC82A6 — lighter step for hover/link compat */
+  --court-accent-tint:               63  21  39; /* #3F1527 — active-nav wash */
+  --court-accent-border:            122  42  72; /* #7A2A48 */
+
+  --court-sidebar-bg:                58  10  28; /* #3A0A1C — wine slab */
+  --court-sidebar-border:            78  20  41; /* #4E1429 */
+  --court-sidebar-fg:               247 238 242; /* #F7EEF2 */
+  --court-sidebar-fg-muted:         217 185 198; /* #D9B9C6 */
+  --court-sidebar-fg-dim:           170 135 149; /* #AA8795 */
+  --court-sidebar-icon:             217 185 198; /* #D9B9C6 */
+  --court-sidebar-active-bg:        rgba(253, 187, 48, 0.16); /* gold wash */
+  --court-sidebar-active-fg:        253 187  48; /* #FDBB30 */
+  --court-sidebar-card:              76  18  39; /* #4C1227 — raised panel over #3A0A1C sidebar */
+  --court-sidebar-rail:             253 187  48; /* #FDBB30 — Cavs gold rail */
+
+  --court-brand:                    123 184  91; /* #7BB85B — BreakPoint green stays the brand on every court */
+  --court-brand-dark:               156 214 131; /* #9CD683 */
+  --court-brand-tint:                31  42  24; /* #1F2A18 */
+
+  --court-badge:                    rgba(253, 187, 48, 0.20); /* tinted gold */
+  --court-badge-fg:                 253 213 122; /* #FDD57A */
+  --court-badge-bg:                  42  27  58; /* preserved (unused) */
+
+  --brand:                          123 184  91; /* legacy alias */
+  --brand-light:                    156 214 131;
+}
+
+/* LAKEFRONT · LIGHT — Lake Erie navy slab, teal accent on cool white */
+html[data-surface='lake'][data-theme='light'] {
+  --court-bg:                       244 248 250; /* #F4F8FA — cool lake-mist white */
+  --court-surface:                  255 255 255; /* #FFFFFF */
+  /* Chart series (categorical, fixed order, validated for CVD + contrast on
+     this surface via the dataviz palette validator). Consumed by the
+     Placements pie charts as rgb(var(--court-series-N)). Never cycle past 6:
+     extra slices fold into "Other". */
+  --court-series-1:                  42 120 214; /* #2A78D6 blue */
+  --court-series-2:                 235 104  52; /* #EB6834 orange */
+  --court-series-3:                  27 175 122; /* #1BAF7A aqua */
+  --court-series-4:                 237 161   0; /* #EDA100 yellow */
+  --court-series-5:                 232 123 164; /* #E87BA4 magenta */
+  --court-series-6:                   0 131   0; /* #008300 green */
+  /* Ordinal ramp (one hue, nearest-surface step first). Offer-to-Start
+     buckets: shorter gap = lighter step. */
+  --court-ordinal-1:                134 182 239; /* #86B6EF */
+  --court-ordinal-2:                 85 152 231; /* #5598E7 */
+  --court-ordinal-3:                 42 120 214; /* #2A78D6 */
+  --court-ordinal-4:                 28  92 171; /* #1C5CAB */
+  --court-surface-subtle:           234 241 245; /* #EAF1F5 */
+  --court-border:                   213 224 231; /* #D5E0E7 */
+  --court-border-soft:              228 236 241; /* #E4ECF1 */
+  --court-fg:                        15  31  43; /* #0F1F2B */
+  --court-fg-muted:                  74  94 108; /* #4A5E6C */
+  --court-fg-dim:                   130 149 162; /* #8295A2 */
+  --court-accent:                    15 118 110; /* #0F766E — deep teal */
+  --court-accent-dark:               17  94  89; /* #115E59 */
+  --court-accent-tint:              217 240 236; /* #D9F0EC */
+  --court-accent-border:            143 203 195; /* #8FCBC3 */
+
+  --court-sidebar-bg:                11  42  63; /* #0B2A3F — Lake Erie navy slab */
+  --court-sidebar-border:            22  60  85; /* #163C55 */
+  --court-sidebar-fg:               255 255 255; /* #FFFFFF */
+  --court-sidebar-fg-muted:         187 208 221; /* #BBD0DD */
+  --court-sidebar-fg-dim:           138 166 184; /* #8AA6B8 */
+  --court-sidebar-icon:             187 208 221; /* #BBD0DD */
+  --court-sidebar-active-bg:        rgba(45, 212, 191, 0.16); /* teal wash over the navy slab */
+  --court-sidebar-active-fg:        255 255 255; /* #FFFFFF */
+  --court-sidebar-card:              22  60  85; /* #163C55 — raised navy panel over #0B2A3F sidebar */
+  --court-sidebar-rail:              45 212 191; /* #2DD4BF — bright teal rail */
+
+  --court-brand:                     90 150  66; /* #5A9642 — BreakPoint green stays the brand on every court */
+  --court-brand-dark:                63 112  48; /* #3F7030 */
+  --court-brand-tint:               232 240 226; /* #E8F0E2 */
+
+  --court-badge:                    rgb(217 240 236); /* #D9F0EC — soft teal wash */
+  --court-badge-fg:                  17  94  89; /* #115E59 */
+  --court-badge-bg:                 217 240 236; /* matches badge */
+
+  --brand:                           90 150  66; /* legacy alias — prefer --court-brand */
+}
+
+/* LAKEFRONT · DARK — deep-water canvas, bright teal accent */
+html[data-surface='lake'][data-theme='dark'] {
+  --court-bg:                        10  19  25; /* #0A1319 — deep water */
+  --court-surface:                   17  29  38; /* #111D26 */
+  /* Chart series: same six hues re-stepped for the dark surface (validated,
+     not an automatic flip). See the light block for the rules. */
+  --court-series-1:                  57 135 229; /* #3987E5 blue */
+  --court-series-2:                 217  89  38; /* #D95926 orange */
+  --court-series-3:                  25 158 112; /* #199E70 aqua */
+  --court-series-4:                 201 133   0; /* #C98500 yellow */
+  --court-series-5:                 213  81 129; /* #D55181 magenta */
+  --court-series-6:                   0 131   0; /* #008300 green */
+  /* Ordinal ramp for dark: nearest-surface (darkest) step first. */
+  --court-ordinal-1:                 28  92 171; /* #1C5CAB */
+  --court-ordinal-2:                 57 135 229; /* #3987E5 */
+  --court-ordinal-3:                109 167 236; /* #6DA7EC */
+  --court-ordinal-4:                158 197 244; /* #9EC5F4 */
+  --court-surface-subtle:            13  23  30; /* #0D171E */
+  --court-border:                    31  50  64; /* #1F3240 */
+  --court-border-soft:               24  41  51; /* #182933 */
+  --court-fg:                       238 244 247; /* #EEF4F7 */
+  --court-fg-muted:                 175 192 203; /* #AFC0CB */
+  --court-fg-dim:                   127 147 160; /* #7F93A0 */
+  --court-accent:                    45 212 191; /* #2DD4BF — bright teal on the dark canvas */
+  --court-accent-dark:               94 234 212; /* #5EEAD4 — lighter step for hover/link compat */
+  --court-accent-tint:               15  46  44; /* #0F2E2C — active-nav wash */
+  --court-accent-border:             27 107  99; /* #1B6B63 */
+
+  --court-sidebar-bg:                11  42  63; /* #0B2A3F — navy slab */
+  --court-sidebar-border:            22  60  85; /* #163C55 */
+  --court-sidebar-fg:               238 244 247; /* #EEF4F7 */
+  --court-sidebar-fg-muted:         187 208 221; /* #BBD0DD */
+  --court-sidebar-fg-dim:           138 166 184; /* #8AA6B8 */
+  --court-sidebar-icon:             187 208 221; /* #BBD0DD */
+  --court-sidebar-active-bg:        rgba(45, 212, 191, 0.16); /* teal wash */
+  --court-sidebar-active-fg:         94 234 212; /* #5EEAD4 */
+  --court-sidebar-card:              22  60  85; /* #163C55 — raised panel over #0B2A3F sidebar */
+  --court-sidebar-rail:              45 212 191; /* #2DD4BF  */
+
+  --court-brand:                    123 184  91; /* #7BB85B — BreakPoint green stays the brand on every court */
+  --court-brand-dark:               156 214 131; /* #9CD683 */
+  --court-brand-tint:                31  42  24; /* #1F2A18 */
+
+  --court-badge:                    rgba(45, 212, 191, 0.20); /* tinted teal */
+  --court-badge-fg:                  94 234 212; /* #5EEAD4 */
+  --court-badge-bg:                  42  27  58; /* preserved (unused) */
+
+  --brand:                          123 184  91; /* legacy alias */
   --brand-light:                    156 214 131;
 }
 
