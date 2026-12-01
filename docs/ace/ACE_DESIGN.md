@@ -293,7 +293,7 @@ Variants:
 - REJECTED: red (matches Reject button)
 
 ## Court Mode System (added Ace 24.0)
-6 palettes: 3 surfaces (hard/clay/grass) x 2 themes (light/dark)
+6 palettes: 3 surfaces (hard/clay/grass) x 2 themes (light/dark). Night Court made it 8 (Ace 40.0); the Cleveland set (2026-12-01: `dawg` Dawg Pound, `wine` Wine & Gold, `lake` Lakefront) makes it 14. Adding a surface = one light + one dark block in globals.css on the same token set, the id in `SURFACES` + the pre-hydration script list in `src/lib/court-mode.tsx`, and a preview palette pair in `court-mode-view.tsx`. No DB change: the chosen surface is stored by name in localStorage and an unknown name falls back to Hard.
 Controlled via data-surface and data-theme attributes on html element
 Storage: localStorage keys ace-court-surface and ace-court-theme
 Selector UI: sun/moon toggle + 3 surface buttons in Settings
