@@ -1007,11 +1007,69 @@ function forceOpeningGreeting(text: string, greeting: string): string {
     lines[firstTextIndex] = cleanGreeting;
     return lines.join("\n").trim();
   }
+  // "Hi there, Here is a candidate..." on one line: the model glued the
+  // greeting to the opening sentence. Peel it off instead of stacking a
+  // second greeting above it (Troy Smith, 2026-12-07).
+  const glued = first.match(/^(?:hi|hello|dear)\b[^,:\n]{0,60}[,:]\s+(\S.*)$/i);
+  if (glued) {
+    lines.splice(firstTextIndex, 1, cleanGreeting, "", glued[1]!.trim());
+    return lines.join("\n").trim();
+  }
   return `${cleanGreeting}\n\n${cleanText}`;
 }
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// The five section headers the submittal prompt demands, in the exact
+// `**Header:**` form the renderer turns into bold.
+const SUBMITTAL_HEADER_RE_SRC =
+  "\\*\\*(?:About [^*\\n]{1,40}|What [^*\\n]{1,30}Brings|Technically|Comp Target|Location):\\*\\*";
+// Headers that open a paragraph or a bullet list, so the copy after them
+// starts on the next line. Comp Target and Location keep their value
+// inline on purpose.
+const SUBMITTAL_BLOCK_HEADER_RE_SRC =
+  "\\*\\*(?:About [^*\\n]{1,40}|What [^*\\n]{1,30}Brings|Technically):\\*\\*";
+
+// Puts the line breaks back when the model returns the whole submittal as
+// one run of text. On 2026-12-07 a Troy Smith writeup came back with the
+// greeting, every header and every dash bullet on a single line; the
+// composer rendered it as one paragraph with literal " - " markers, and
+// forceOpeningGreeting stacked a second "Hi there," on top. Every rule here
+// only fires where a break is missing, so a well-formed reply passes
+// through byte for byte.
+export function normalizeSubmittalStructure(raw: string): string {
+  let text = (raw ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!text) return text;
+
+  // Greeting glued to the opening sentence: "Hi there, Here is a candidate".
+  text = text.replace(/^((?:hi|hello|dear)\b[^,:\n]{0,60}[,:])[ \t]+(?=\S)/i, "$1\n\n");
+
+  // Every section header opens its own paragraph.
+  text = text.replace(
+    new RegExp(`([^\\n])[ \\t]*(${SUBMITTAL_HEADER_RE_SRC})`, "g"),
+    (match, before: string, header: string) =>
+      // A header-shaped bold label inside a bullet ("- **About X:**") is
+      // the bullet's own text; leave it where it is.
+      before === "-" || before === "\u2022" ? match : `${before}\n\n${header}`,
+  );
+
+  // Narrative headers end their line; the paragraph or list starts below.
+  // Only a header that opens its line counts; "- **About X:** text" inside
+  // a bullet is the bullet's label.
+  text = text.replace(
+    new RegExp(`(^|\\n)(${SUBMITTAL_BLOCK_HEADER_RE_SRC})[ \\t]+(?=\\S)`, "g"),
+    "$1$2\n",
+  );
+
+  // A dash bullet glued to the end of the previous sentence or bullet.
+  text = text.replace(/([.!?)])[ \t]+-[ \t]+(?=\S)/g, "$1\n- ");
+
+  // The closing line stands alone.
+  text = text.replace(/([^\n])[ \t]+(?=Let me know if you.?d like to set up an interview)/i, "$1\n\n");
+
+  return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function forceSubmittalLocationPresentation(
@@ -1438,8 +1496,21 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
   // conversion on send. stripMarkdownToPlain would flatten them. Strip any
   // stray closing sign-off so the recruiter's real signature isn't doubled
   // when withSignature appends it at send time.
+  // A reply with the line breaks missing renders as one paragraph in the
+  // composer. Restore the structure, and say so in the server log so a
+  // repeat is visible in Vercel without a screenshot.
+  const rawNewlines = (text.match(/\n/g) ?? []).length;
+  if (rawNewlines < 6) {
+    console.warn("[submittal-flat-reply] Claude returned the submittal with almost no line breaks; structure restored server-side.", {
+      newlines: rawNewlines,
+      chars: text.length,
+      blocks: response.content.length,
+      model: response.model,
+      head: text.slice(0, 200),
+    });
+  }
   return forceSubmittalLocationPresentation(
-    forceOpeningGreeting(stripTrailingSignOff(text), greetingLine),
+    forceOpeningGreeting(stripTrailingSignOff(normalizeSubmittalStructure(text)), greetingLine),
     clientLocation,
     clientLocationLine,
   );
