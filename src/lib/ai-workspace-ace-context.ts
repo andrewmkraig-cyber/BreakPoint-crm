@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { formatExpectedCompensation } from "@/lib/candidate-compensation";
+import { activityMeta, describeActivity } from "@/lib/activity-describe";
 import { prisma } from "@/lib/prisma";
 import { formatLocation } from "@/lib/utils";
 
@@ -994,7 +995,10 @@ function renderRecentActivity(rows: Awaited<ReturnType<typeof fetchRecentActivit
   const lines = [`RECENT ACE ACTIVITY (${rows.length} rows):`];
   for (const row of rows) {
     const metadata = renderMetadata(row.metadata);
-    lines.push(`- ${formatDate(row.timestamp)} ${row.actionType} on ${row.targetType} ${row.targetId}${metadata ? ` - ${metadata}` : ""}`);
+    // Plain-English first (see activity-describe.ts): a skipped trigger
+    // email must read as "not sent", never as a delivered email.
+    const said = describeActivity(row.actionType, activityMeta(row.metadata));
+    lines.push(`- ${formatDate(row.timestamp)} ${said} [${row.actionType} on ${row.targetType} ${row.targetId}]${metadata ? ` - ${metadata}` : ""}`);
   }
   return lines.join("\n");
 }

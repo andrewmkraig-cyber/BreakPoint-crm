@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 
 import { authOptions } from "@/lib/auth";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
+import { activityMeta, describeActivity } from "@/lib/activity-describe";
 import { getNotesForEntity } from "@/lib/notes/queries";
 import { prisma } from "@/lib/prisma";
 import { callLineWhere, getQuoLineDigitsForUserEmail, smsLineWhere } from "@/lib/quo-line-owner";
@@ -896,8 +897,12 @@ export async function buildCandidateContext(
     for (const a of activityRows) {
       const when = a.timestamp.toISOString().slice(0, 10);
       const metaStr = renderActivityMetadata(a.metadata);
+      // Plain-English first so a trigger-email row that was skipped reads
+      // as "not sent", never as a delivered email; raw actionType + k=v
+      // metadata follow for anything the sentence leaves out.
+      const said = describeActivity(a.actionType, activityMeta(a.metadata));
       lines.push(
-        `  ${when} ${a.actionType} (${a.targetType})${metaStr ? ` - ${metaStr}` : ""}`,
+        `  ${when} ${said} [${a.actionType} (${a.targetType})]${metaStr ? ` - ${metaStr}` : ""}`,
       );
     }
   }

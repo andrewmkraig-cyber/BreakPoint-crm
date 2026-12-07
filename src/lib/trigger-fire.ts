@@ -155,33 +155,13 @@ export async function fireTriggerAndLog(args: {
   });
 
   if (rule && rule.enabled === false && !args.explicitSend) {
-    const sessionForUser = await getServerSession(authOptions);
-    const emailForUser = sessionForUser?.user?.email ?? "";
-    const userRow = emailForUser
-      ? await prisma.user.findUnique({
-          where: { email: emailForUser },
-          select: { id: true },
-        })
-      : null;
-    if (userRow && args.ref.candidateId) {
-      try {
-        await logActivity({
-          organizationId: args.organizationId,
-          userId: userRow.id,
-          actionType: args.actionType,
-          targetType: "candidate",
-          targetId: args.ref.candidateId,
-          metadata: {
-            ...(args.metadata ?? {}),
-            trigger: args.trigger,
-            fireStatus: "skipped",
-            fireDetail: { reason: "trigger_disabled" },
-          },
-        });
-      } catch {
-        // Audit-feed write is observability, never blocks the fire path.
-      }
-    }
+    // A trigger the recruiter switched off is a non-event: no email was
+    // attempted, so nothing lands in the candidate's activity feed. Until
+    // 2026-12-07 this branch wrote a row named after the email with
+    // fireStatus "skipped", and the feed titleized it into "Candidate
+    // Applied Confirmation Email", which read as if the candidate had
+    // received one. Skips that are surprises (template missing / inactive
+    // / no recipient) still log below, and describeActivity words them.
     return {
       fire: { status: "skipped", reason: "trigger_disabled" },
       candidateEmail: "",

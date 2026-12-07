@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
+import { describeActivity } from "@/lib/activity-describe";
 
 export const dynamic = "force-dynamic";
 
@@ -148,7 +149,7 @@ export async function GET(
     return {
       id: r.id,
       actionType: r.actionType,
-      description: describeAction(r.actionType, meta),
+      description: describeActivity(r.actionType, meta),
       createdAt: r.timestamp.toISOString(),
       metadata: r.metadata,
       candidateId: ids.candidateId,
@@ -198,78 +199,4 @@ function resolveIds(
   else if (entityType === "job") resolvedJobId = resolvedJobId ?? entityId;
 
   return { candidateId, jobId: resolvedJobId, clientId };
-}
-
-// Plain-English renderer for the activity feed. Falls back to a
-// titleized actionType when we don't have a dedicated phrase yet so
-// new actionTypes still show something readable instead of a raw
-// snake_case token.
-function describeAction(actionType: string, meta: Record<string, unknown> | null): string {
-  const jobTitle = readString(meta, "jobTitle");
-  const clientName = readString(meta, "clientName");
-  const recipient = readString(meta, "recipientEmail");
-  const subject = readString(meta, "subject");
-  const kind = readString(meta, "kind");
-  const reason = readString(meta, "reason");
-
-  switch (actionType) {
-    case "candidate_created":
-      return "Candidate created";
-    case "candidate_applied_to_job": {
-      const at = clientName ? ` at ${clientName}` : "";
-      return `Applied to ${jobTitle ?? "a job"}${at}`;
-    }
-    case "submittal_sent": {
-      const forJob = jobTitle ? ` for ${jobTitle}` : "";
-      return `Submitted${clientName ? ` to ${clientName}` : ""}${forJob}`;
-    }
-    case "offer_extended":
-      return `Offer extended${jobTitle ? ` for ${jobTitle}` : ""}`;
-    case "placement_confirmed":
-      return "Placement confirmed";
-    case "interview_scheduled":
-      return `Interview scheduled${jobTitle ? ` for ${jobTitle}` : ""}`;
-    case "interview_cancelled":
-      return "Interview cancelled";
-    case "email_sent": {
-      const head = kind === "interview_invite" ? "Interview invite sent" : "Email sent";
-      const to = recipient ? ` to ${recipient}` : "";
-      const subj = subject ? `: ${subject}` : "";
-      return `${head}${to}${subj}`;
-    }
-    case "cancel_placement":
-      return `Placement cancelled${reason ? `: ${reason}` : ""}`;
-    case "reject":
-      return `Candidate rejected${reason ? `: ${reason}` : ""}`;
-    case "unreject":
-      return "Candidate reapplied";
-    case "candidate_rejected_for_job": {
-      const at = clientName ? ` at ${clientName}` : "";
-      return `Rejected for ${jobTitle ?? "a job"}${at}`;
-    }
-    case "candidate_unrejected_for_job": {
-      const at = clientName ? ` at ${clientName}` : "";
-      return `Reapplied to ${jobTitle ?? "a job"}${at}`;
-    }
-    case "job_source_posting_saved": {
-      const sourceUrl = readString(meta, "sourceUrl");
-      const titleHead = jobTitle ?? "this job";
-      return `Source posting saved: ${titleHead}${sourceUrl ? ` (${sourceUrl})` : ""}`;
-    }
-    case "job_description_generated":
-      return `Job description generated${jobTitle ? ` for ${jobTitle}` : ""}`;
-    case "client_released":
-      // Written by the client-release cron (Step 5). The exact wording
-      // is stashed in metadata so the renderer stays in lockstep with
-      // the cron; the constant is a safety fallback.
-      return readString(meta, "message") ?? "Client released to available - no activity in 60 days.";
-    default:
-      return titleize(actionType);
-  }
-}
-
-function titleize(s: string): string {
-  return s
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
