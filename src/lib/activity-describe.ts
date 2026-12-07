@@ -136,6 +136,10 @@ export function describeActivity(
       const titleHead = jobTitle ?? "this job";
       return `Source posting saved: ${titleHead}${sourceUrl ? ` (${sourceUrl})` : ""}`;
     }
+    case "contact_removed": {
+      const contactName = readActivityString(meta, "contactName");
+      return `Contact removed${contactName ? `: ${contactName}` : ""}`;
+    }
     case "job_description_generated":
       return `Job description generated${jobTitle ? ` for ${jobTitle}` : ""}`;
     case "client_released":

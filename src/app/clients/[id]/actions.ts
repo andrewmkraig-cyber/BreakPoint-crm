@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { linkedinUrlFrom, normalizeToE164 } from "@/lib/rf-payload-shapes";
 import { backfillClientGmailThreadTags } from "@/lib/gmail";
 import { createContact } from "@/lib/contacts";
+import { logActivity } from "@/lib/activity";
 import {
   summarizeAgreementTerms as summarizeAgreementTermsWithClaude,
   summarizeBenefits as summarizeBenefitsWithClaude,
@@ -111,6 +112,61 @@ export async function addContact(clientCuid: string, formData: FormData): Promis
 }
 
 export type ContactPhone = { number: string; extension: string; type: string };
+
+export type DeleteContactResult = ActionResult<{ id: string }>;
+
+// Removes a contact from the client-profile Contacts tab. Org-scoped like
+// updateContact: a forged contactId from another tenant reads as "not
+// found". Contact has no dependants (Client / Organization are the only
+// relations, both pointing outward), so this is a plain row delete; mail
+// threads and BD rows key by email address, not contact id, and are
+// untouched. Leaves a "contact_removed" row on the client's activity
+// feed so the removal is traceable (describeActivity words it).
+export async function deleteContact(contactId: string): Promise<DeleteContactResult> {
+  const user = await requireUserId();
+  if (!user) return { ok: false, error: "Not signed in." };
+  if (!contactId) return { ok: false, error: "Missing contact id." };
+
+  try {
+    const org = await getCurrentOrg();
+    const existing = await prisma.contact.findFirst({
+      where: { id: contactId, organizationId: org.id },
+      select: {
+        id: true,
+        name: true,
+        client: { select: { id: true, name: true, legacyRfId: true } },
+      },
+    });
+    if (!existing) return { ok: false, error: "Contact not found." };
+
+    await prisma.contact.delete({ where: { id: existing.id } });
+
+    if (existing.client) {
+      await logActivity({
+        organizationId: org.id,
+        userId: user.id,
+        actionType: "contact_removed",
+        targetType: "client",
+        targetId: existing.client.id,
+        metadata: {
+          contactId: existing.id,
+          contactName: existing.name ?? "",
+          clientId: existing.client.id,
+          clientName: existing.client.name,
+        },
+      });
+      const slug =
+        existing.client.legacyRfId != null
+          ? String(existing.client.legacyRfId)
+          : existing.client.id;
+      revalidatePath(`/clients/${slug}`);
+    }
+
+    return { ok: true, value: { id: existing.id } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Failed to delete contact" };
+  }
+}
 
 export type UpdateContactInput = {
   contactId: string;

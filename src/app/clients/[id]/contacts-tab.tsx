@@ -2,9 +2,9 @@
 
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Mail, Phone as PhoneIcon, Plus, UserPlus, X, ExternalLink } from "lucide-react";
+import { Loader2, Mail, Phone as PhoneIcon, Plus, Trash2, UserPlus, X, ExternalLink } from "lucide-react";
 import { formatPhone, linkedinUrlFrom, telHref } from "@/lib/rf-payload-shapes";
-import { addContact, updateContact } from "@/app/clients/[id]/actions";
+import { addContact, deleteContact, updateContact } from "@/app/clients/[id]/actions";
 import { EmailPopupLauncher } from "@/components/email-popup-launcher";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -314,10 +314,21 @@ export function ContactsTab({
       {editing && (
         <ContactEditor
           contact={editing}
+          clientName={clientName}
           onClose={() => setEditing(null)}
           onSaved={(updated) => {
             setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
             setEditing(null);
+          }}
+          onDeleted={(id) => {
+            // Drop the row locally so the table updates at once, then
+            // refresh so the server-rendered count and any other reader
+            // of this client's contacts agree.
+            setRows((prev) => prev.filter((r) => r.id !== id));
+            setEditing(null);
+            setError(null);
+            setSuccess("Contact removed.");
+            router.refresh();
           }}
         />
       )}
@@ -327,12 +338,16 @@ export function ContactsTab({
 
 function ContactEditor({
   contact,
+  clientName,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   contact: ContactRow;
+  clientName: string;
   onClose: () => void;
   onSaved: (row: ContactRow) => void;
+  onDeleted: (contactId: string) => void;
 }) {
   const [firstName, setFirstName] = useState(contact.firstName);
   const [lastName, setLastName] = useState(contact.lastName);
@@ -351,6 +366,25 @@ function ContactEditor({
   const [notes, setNotes] = useState(contact.notes);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  // Delete is a two-step inside the footer: "Delete contact" swaps the
+  // footer for an inline "Remove X from Client?" confirm so the recruiter
+  // never loses a row to a stray click, and no second modal stacks on
+  // this slide-over.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, startDeleting] = useTransition();
+
+  function onConfirmDelete() {
+    setError(null);
+    startDeleting(async () => {
+      const res = await deleteContact(contact.id);
+      if (!res.ok) {
+        setError(res.error);
+        setConfirmingDelete(false);
+        return;
+      }
+      onDeleted(res.value.id);
+    });
+  }
 
   useEffect(() => {
     function onEsc(e: KeyboardEvent) {
@@ -435,24 +469,60 @@ function ContactEditor({
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{error}</div>
           )}
-          <div className="mt-auto flex items-center justify-end gap-2 border-t border-court-border pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="rounded-lg border border-court-border bg-court-surface px-3 py-2 text-xs font-medium text-court-fg-muted shadow-sm transition hover:text-court-fg disabled:opacity-60"
-            >
-              Cancel
-            </button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={saving}
-            >
-              {saving && <Loader2 className="h-3 w-3 animate-spin" />}
-              Save
-            </Button>
-          </div>
+          {confirmingDelete ? (
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-court-border pt-4">
+              <div className="text-xs text-court-fg">
+                Remove <span className="font-semibold">{contact.name}</span> from {clientName}? This
+                cannot be undone.
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={deleting}
+                  onClick={() => setConfirmingDelete(false)}
+                >
+                  Keep
+                </Button>
+                <Button type="button" size="sm" variant="reject" disabled={deleting} onClick={onConfirmDelete}>
+                  {deleting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                  Yes, delete
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-auto flex items-center justify-between gap-2 border-t border-court-border pt-4">
+              <Button
+                type="button"
+                size="sm"
+                variant="reject"
+                disabled={saving || deleting}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                <Trash2 className="h-3 w-3" />
+                Delete contact
+              </Button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={saving}
+                  className="rounded-lg border border-court-border bg-court-surface px-3 py-2 text-xs font-medium text-court-fg-muted shadow-sm transition hover:text-court-fg disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving || deleting}
+                >
+                  {saving && <Loader2 className="h-3 w-3 animate-spin" />}
+                  Save
+                </Button>
+              </div>
+            </div>
+          )}
         </form>
       </aside>
     </div>
