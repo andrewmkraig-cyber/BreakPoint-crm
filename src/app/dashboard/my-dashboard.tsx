@@ -92,9 +92,9 @@ export async function MyDashboard({
     getBillingTowerData({ grain: "QUARTER", offset: 0 }),
   ]);
 
-  const currentQuarterLabel = `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
   // Every quarter / year with billing, for the activity pager and the
-  // Billing Tower dropdown.
+  // Billing Tower dropdown (which also guarantees previous / current /
+  // next quarter and YTD on its own).
   const jumpOptions = await getPeriodJumpOptions(org.id, now);
 
   return (
@@ -127,7 +127,6 @@ export async function MyDashboard({
 
       <FinancialStrip
         initial={billingTowerInitial}
-        currentQuarterLabel={currentQuarterLabel}
         periodOptions={jumpOptions}
       />
 

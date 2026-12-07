@@ -8,29 +8,41 @@ import {
 } from "@/app/dashboard/billing-tower-actions";
 import { BillingDetailDialog } from "@/app/dashboard/billing-detail-dialog";
 import { TimeRangeDropdown } from "@/components/ui/time-range-selector";
-import { encodeTimeRange, type PeriodJumpOption } from "@/lib/time-range";
+import { encodeTimeRange, timeRange, type PeriodJumpOption } from "@/lib/time-range";
 import type { TimeRangeSelection } from "@/lib/time-range";
 import { formatUsdExact } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-// Billing Tower window options: the four quick picks first, then every
-// quarter and year that carries billing (past or scheduled), then
-// Lifetime. Quarters and years keep their goal math; Lifetime has no goal.
+// Billing Tower window options, grouped the same way as the activity
+// pager's Jump list (Quarters / Years / All time) and listed in
+// chronological order, so the two selectors read as one system. Starts
+// from every quarter and year that carries billing (past or scheduled),
+// then guarantees the previous, current and next quarter plus YTD are
+// present even when nothing is booked there, because the tower is where
+// the recruiter peeks ahead at next quarter's scheduled billing. The
+// earlier version put four relative quick picks ("Next Quarter",
+// "Annual / YTD") above a de-duplicated remainder, which left gaps like
+// Q2 2026 / Q2 2027 / 2027 with no Q3 or Q4 in sight (Andrew, 2026-12-07).
+// Quarters and years keep their goal math; Lifetime has no goal.
 const BILLING_TOWER_OPTIONS = (
-  currentQuarterLabel: string,
   periodOptions: ReadonlyArray<PeriodJumpOption>,
-): ReadonlyArray<{ selection: TimeRangeSelection; label: string }> => {
-  const quick: Array<{ selection: TimeRangeSelection; label: string }> = [
-    { selection: { grain: "QUARTER", offset: 0 }, label: `Current Quarter (${currentQuarterLabel})` },
-    { selection: { grain: "QUARTER", offset: 1 }, label: "Next Quarter" },
-    { selection: { grain: "QUARTER", offset: -1 }, label: "Previous Quarter" },
-    { selection: { grain: "YEAR", offset: 0 }, label: "Annual / YTD" },
-  ];
-  const seen = new Set(quick.map((o) => encodeTimeRange(o.selection)));
-  const rest = periodOptions
-    .filter((o) => !seen.has(encodeTimeRange(o.selection)))
-    .map((o) => ({ selection: o.selection, label: o.label }));
-  return [...quick, ...rest];
+): ReadonlyArray<PeriodJumpOption> => {
+  const byKey = new Map<string, PeriodJumpOption>();
+  for (const o of periodOptions) byKey.set(encodeTimeRange(o.selection), o);
+  const ensure = (selection: TimeRangeSelection, group: PeriodJumpOption["group"]) => {
+    const key = encodeTimeRange(selection);
+    if (!byKey.has(key)) byKey.set(key, { selection, label: timeRange(selection).label, group });
+  };
+  ensure({ grain: "QUARTER", offset: -1 }, "quarter");
+  ensure({ grain: "QUARTER", offset: 0 }, "quarter");
+  ensure({ grain: "QUARTER", offset: 1 }, "quarter");
+  ensure({ grain: "YEAR", offset: 0 }, "year");
+  ensure({ grain: "ALL", offset: 0 }, "all");
+  // Chronological inside each group; the dropdown renders the groups in
+  // its fixed Quarters / Years / All time order.
+  // Array.from, not a spread: tsconfig targets ES5 so a MapIterator spread
+  // fails the production build (ACE_RULES, verification gate).
+  return Array.from(byKey.values()).sort((a, b) => a.selection.offset - b.selection.offset);
 };
 
 // Popup heading per drillable number. Matches the tile labels exactly.
@@ -69,11 +81,9 @@ const DRILLDOWN_TITLE = {
 
 export function FinancialStrip({
   initial,
-  currentQuarterLabel,
   periodOptions = [],
 }: {
   initial: BillingTowerData;
-  currentQuarterLabel: string;
   periodOptions?: ReadonlyArray<PeriodJumpOption>;
 }) {
   const [selection, setSelection] = useState<TimeRangeSelection>({
@@ -127,7 +137,7 @@ export function FinancialStrip({
         <TimeRangeDropdown
           ariaLabel="Billing Tower period"
           value={selection}
-          options={BILLING_TOWER_OPTIONS(currentQuarterLabel, periodOptions)}
+          options={BILLING_TOWER_OPTIONS(periodOptions)}
           onChange={onPeriodChange}
           disabled={pending}
         />

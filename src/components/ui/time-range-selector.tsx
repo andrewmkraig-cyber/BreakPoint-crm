@@ -8,6 +8,7 @@ import {
   encodeTimeRange,
   parseTimeRange,
   sameSelection,
+  type PeriodJumpGroup,
   type PeriodJumpOption,
   type TimeGrain,
   type TimeRangeSelection,
@@ -182,7 +183,16 @@ export function TimeRangeSelector({
 
 // Compact <select> variant for tight headers (Billing Tower). Takes an
 // explicit, curated option list so each surface controls exactly which
-// {grain, offset} combos it exposes and how they're labeled.
+// {grain, offset} combos it exposes and how they're labeled. When the
+// options carry a `group`, they render under the same Quarters / Years /
+// All time headings as the Jump list above so the two selectors read as
+// one system; ungrouped options render flat.
+const DROPDOWN_GROUPS: ReadonlyArray<{ id: PeriodJumpGroup; label: string }> = [
+  { id: "quarter", label: "Quarters" },
+  { id: "year", label: "Years" },
+  { id: "all", label: "All time" },
+];
+
 export function TimeRangeDropdown({
   value,
   options,
@@ -191,11 +201,17 @@ export function TimeRangeDropdown({
   disabled,
 }: {
   value: TimeRangeSelection;
-  options: ReadonlyArray<{ selection: TimeRangeSelection; label: string }>;
+  options: ReadonlyArray<{ selection: TimeRangeSelection; label: string; group?: PeriodJumpGroup }>;
   onChange: (sel: TimeRangeSelection) => void;
   ariaLabel?: string;
   disabled?: boolean;
 }) {
+  const grouped = options.some((o) => o.group != null);
+  const renderOption = (o: { selection: TimeRangeSelection; label: string }) => (
+    <option key={encodeTimeRange(o.selection)} value={encodeTimeRange(o.selection)}>
+      {o.label}
+    </option>
+  );
   return (
     <select
       aria-label={ariaLabel}
@@ -207,11 +223,17 @@ export function TimeRangeDropdown({
       }}
       className="rounded-lg border border-court-border bg-court-surface px-2 py-0.5 text-[11px] text-court-fg-muted transition hover:text-court-fg focus:outline-none focus:ring-2 focus:ring-court-brand/40 disabled:opacity-60"
     >
-      {options.map((o) => (
-        <option key={encodeTimeRange(o.selection)} value={encodeTimeRange(o.selection)}>
-          {o.label}
-        </option>
-      ))}
+      {grouped
+        ? DROPDOWN_GROUPS.map((g) => {
+            const items = options.filter((o) => o.group === g.id);
+            if (items.length === 0) return null;
+            return (
+              <optgroup key={g.id} label={g.label}>
+                {items.map(renderOption)}
+              </optgroup>
+            );
+          })
+        : options.map(renderOption)}
     </select>
   );
 }
