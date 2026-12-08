@@ -3233,7 +3233,7 @@ function defaultClientBody(type: InterviewType, location: string): string {
   const addrLine = type === "in_person" && location ? `\n• Location: ${location}` : "";
   const meetLine = type === "video" ? `\n• Join on Google Meet: ${MEET_LINK_TOKEN}` : "";
   return (
-    `Hi [Client Contact First Name],\n\nConfirming the interview with [Candidate Full Name] for the [Job Title] role.\n\n` +
+    `[Greeting]\n\nConfirming the interview with [Candidate Full Name] for the [Job Title] role.\n\n` +
     `• When: [Interview Date Time]\n• Duration: [Interview Duration]\n• Format: [Interview Type]${addrLine}${meetLine}\n\n` +
     `Reply to this email if anything needs to change.`
   );

@@ -167,6 +167,12 @@ function nonEmpty(...candidates: Array<string | undefined | null>): string {
 // HTML-escaped and its newlines become <br/> via plainToHtmlInline, so a
 // multi-line value like {{job_description}} keeps its line breaks instead
 // of collapsing into one run-on line when the browser renders the email.
+// "Hi [Client Contact First Name]," at the start of a line, in plain text or
+// right after an opening tag in a saved HTML template. Captures the lead-in
+// and the salutation word so both survive the rewrite.
+const SINGLE_CONTACT_SALUTATION_RE =
+  /(^|\n|>)([ \t]*(?:Hi|Hello|Hey|Dear))[ \t]+(?:\[Client Contact First Name\]|\{\{client_contact_first_name\}\}|\{\{clientContactFirstName\}\})[ \t]*[,!]?/gi;
+
 export function applyMergeFields(
   text: string,
   values: MergeFieldValues,
@@ -268,7 +274,18 @@ export function applyMergeFields(
     "[Recruiter Email]": values.recruiterEmail ?? "",
     "[Recruiter Phone]": values.recruiterPhone ?? "",
   };
-  let out = text;
+  // A salutation written against the single-contact token ("Hi [Client
+  // Contact First Name],") greets only the FIRST interviewer when the
+  // invite goes to two or three. When the caller supplied a smart greeting
+  // for the whole recipient set, that salutation line takes the full set of
+  // names; the token keeps its one-person value everywhere else in the body.
+  let out = values.greeting?.trim()
+    ? text.replace(
+        SINGLE_CONTACT_SALUTATION_RE,
+        (_match, lead: string, word: string) =>
+          `${lead}${word} ${greeting.replace(/^hi\s+/i, "").replace(/[,!.]\s*$/, "")},`,
+      )
+    : text;
   for (const field of MERGE_FIELDS) {
     const replacement = renderValue(field.token, map[field.token]);
     out = out.replace(new RegExp(escapeForRegex(field.token), "g"), () => replacement);
