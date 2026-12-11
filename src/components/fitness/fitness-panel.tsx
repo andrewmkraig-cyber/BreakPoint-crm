@@ -566,6 +566,13 @@ export function FitnessPanel() {
 
   useEffect(() => {
     if (!activeSessionForDate) return;
+    // Wait for this date's snapshot before mirroring the on-screen draft
+    // into the stored session. On a cold start (hard quit, fresh tab) the
+    // draft state is still empty here, and mirroring it would wipe the sets
+    // saved in localStorage before hydrateFromSnapshot gets to read them.
+    // The timer survived that wipe (startedAt was kept), the logged sets
+    // did not.
+    if (!snapshot || snapshot.date !== date) return;
     if (
       activeSessionForDate.dayType == null &&
       !dayType &&
@@ -586,7 +593,7 @@ export function FitnessPanel() {
           }
         : current,
     );
-  }, [activeSessionForDate, date, dayType, drafts]);
+  }, [activeSessionForDate, date, dayType, drafts, snapshot]);
 
   useEffect(() => {
     if (!open || minimized) return;

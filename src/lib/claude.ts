@@ -1426,11 +1426,17 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
       "Confident, concise, recruiter voice. Never fabricate facts not in the source data. " +
       "Always tie the candidate's background to the specific role: this is a targeted pitch, not a generic summary. " +
       "Tie it by CHOOSING which facts to show, never by narrating the match. The client wrote the job posting, so never tell them a fact lines up with what they asked for. " +
-      "Andrew may provide extra generation guidance. Treat it as high-priority emphasis guidance, but never let it override source facts, output format, or client-safe judgment.",
+      "Andrew (the recruiter) may add generation guidance. His guidance is a direct instruction, not a suggestion: it decides length, tone, which facts lead, which sources to draw from, and what to leave out. " +
+      "The only things it cannot change are the section markers, the greeting and closing lines, the Comp Target and Location rules, client-safe judgment, and the ban on invented facts.",
     messages: [
       {
         role: "user",
         content:
+          (recruiterInstructions
+            ? "=== Andrew's generation guidance (read this first; apply every instruction in it; it outranks the defaults below) ===\n" +
+              recruiterInstructions.slice(0, 3000) +
+              "\n=== end of Andrew's guidance ===\n\n"
+            : "") +
           `You are writing a candidate submittal for ${fullName} for the ${input.job.title} role at ${input.job.clientName || "the client"}. ` +
           "Write a targeted submittal email that makes the case for why THIS candidate fits THIS role, not a generic candidate summary. " +
           "Use the role context (title, location, employment type, salary range, experience range, description if present, custom fields) to frame the candidate. " +
@@ -1441,12 +1447,12 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
           `${greetingLine}\n\n` +
           `Here is a candidate I wanted to show you for the ${input.job.title} role.\n\n` +
           `**About ${firstName}:**\n` +
-          "<2 to 3 sentence paragraph: who they are, where they're based, most relevant experience, closest parallel to what the job requires>\n\n" +
+          "<2 to 3 sentences by default: who they are, where they're based, most relevant experience, closest parallel to what the job requires>\n\n" +
           "**What [She/He] Brings:**\n" +
           "- <Bullet 1: strongest relevant point, naturally labeled>\n" +
           "- <Bullet 2>\n" +
           "- <Bullet 3>\n" +
-          "- <Bullet 4>\n\n" +
+          "- <Bullet 4; 3 to 4 bullets by default, fewer when Andrew asks for short>\n\n" +
           "**Technically:**\n" +
           "- <Honest assessment of their technical toolkit: concrete tools / stacks / certifications that match the role>\n\n" +
           "**Comp Target:** <the number or range on its own; if unknown, say 'Open / to be discussed'. Never compare it to the client's posted range.>\n\n" +
@@ -1463,13 +1469,15 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
           "- Dash bullets ('- ') only; never '•', '*', or numbered lists.\n" +
           "- Do NOT include a signature or 'Dear'; the recruiter's email signature handles closings.\n" +
           "- Do NOT paraphrase the whole job description; pull the parts that matter and tie them to the candidate.\n" +
-          "- If Andrew gave extra guidance, follow it for emphasis and source selection while preserving this exact structure.\n" +
+          "- Andrew's generation guidance, when present at the top of this message, outranks every default in this template except the section markers, the greeting and closing lines, the Comp Target and Location rules, and the no-fabrication rule. Apply each instruction in it literally:\n" +
+          "  - Length words ('short', 'brief', 'tight', 'quick', 'concise', 'keep it to two bullets'): About becomes 1 to 2 sentences, What [She/He] Brings becomes 2 bullets of one sentence each, Technically becomes one short line. Cut adjectives and context before cutting facts.\n" +
+          "  - Source words ('from the call', 'what she told me', 'the conversation', 'our screen', 'the transcript'): lead with facts from the Candidate call context section. Use the candidate's own specifics from that call (numbers, reasons, timelines, motivations, what they are looking for) in client-safe wording, and let resume facts fill in only what the call did not cover. Never say the facts came from a call.\n" +
+          "  - Emphasis words ('focus on', 'highlight', 'make sure to mention', 'lead with', 'play up'): that topic is bullet 1 and also appears in the About paragraph.\n" +
+          "  - Exclusion words ('leave out', 'don't mention', 'skip', 'downplay'): that fact appears nowhere in the email, or is reduced to a passing mention when asked to downplay.\n" +
+          "  - Tone words ('casual', 'warmer', 'more formal', 'punchy', 'conversational'): change the voice of the body copy to match.\n" +
+          "  - Any other instruction: do what it says. If one piece of guidance would require inventing a fact or breaking a client-safe rule, skip only that piece and follow the rest.\n" +
+          "  - Before you finish, re-read the guidance and check the email against each instruction in it.\n" +
           "- Never invent facts not in the source data. If a field is missing, omit that line honestly.\n\n" +
-          (recruiterInstructions
-            ? "=== Andrew's generation guidance ===\n" +
-              recruiterInstructions.slice(0, 3000) +
-              "\n\n"
-            : "") +
           "=== Role context ===\n" +
           roleBlock +
           "\n=== Candidate profile ===\n" +
