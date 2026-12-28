@@ -1023,9 +1023,10 @@ function escapeRegExp(text: string): string {
 }
 
 // The five section headers the submittal prompt demands, in the exact
-// `**Header:**` form the renderer turns into bold.
+// `**Header:**` form the renderer turns into bold, plus the optional
+// Reasons for Looking section that appears only when Andrew asks for it.
 const SUBMITTAL_HEADER_RE_SRC =
-  "\\*\\*(?:About [^*\\n]{1,40}|What [^*\\n]{1,30}Brings|Technically|Comp Target|Location):\\*\\*";
+  "\\*\\*(?:About [^*\\n]{1,40}|What [^*\\n]{1,30}Brings|Technically|Comp Target|Location|Reasons? for [Ll]ooking):\\*\\*";
 // Headers that open a paragraph or a bullet list, so the copy after them
 // starts on the next line. Comp Target and Location keep their value
 // inline on purpose.
@@ -1407,6 +1408,14 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
     `Experience summary:\n${input.candidate.experienceSummary || "—"}\n` +
     `Recruiter notes:\n${input.candidate.notes || "—"}`;
 
+  // Andrew, 2026-12-28: when the guidance asks for the candidate's reasons
+  // for looking, they get their own bold section after Location instead of
+  // a bullet under What He Brings (Zach Brooks submittal).
+  const wantsReasonsForLooking =
+    /reasons?\s+for\s+(?:looking|leaving|(?:a|the)\s+(?:move|change))|why\s+(?:he|she|they)(?:\s+is|\s+are|'s|'re)?\s+(?:looking|leaving|open)|why\s+(?:he|she|they)\s+wants?\s+to\s+(?:leave|move)/i.test(
+      recruiterInstructions ?? "",
+    );
+
   const response = await anthropic.messages.create({
     model: CLAUDE_MODEL,
     // Sonnet 5.5 thinks by default and bills the thinking against
@@ -1457,6 +1466,9 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
           "- <Honest assessment of their technical toolkit: concrete tools / stacks / certifications that match the role>\n\n" +
           "**Comp Target:** <the number or range on its own; if unknown, say 'Open / to be discussed'. Never compare it to the client's posted range.>\n\n" +
           "**Location:** <the candidate location for the final **Location:** line, verbatim; include city and state when available; no ZIP>\n\n" +
+          (wantsReasonsForLooking
+            ? "**Reasons for Looking:** <1 to 3 sentences, on the same line as the label: why the candidate is open to a move, in client-safe wording. Start with the reason itself, never with 'Why he is looking:' or any other repeat of the label.>\n\n"
+            : "") +
           `Let me know if you'd like to set up an interview with [her/him] ${timingPhrase}.\n\n` +
           "Rules:\n" +
           "- Replace [She/He] and [her/him] with the correct pronouns; infer from the candidate's name if possible, otherwise use 'them/they'.\n" +
@@ -1474,6 +1486,7 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
           "  - Source words ('from the call', 'what she told me', 'the conversation', 'our screen', 'the transcript'): lead with facts from the Candidate call context section. Use the candidate's own specifics from that call (numbers, reasons, timelines, motivations, what they are looking for) in client-safe wording, and let resume facts fill in only what the call did not cover. Never say the facts came from a call.\n" +
           "  - Emphasis words ('focus on', 'highlight', 'make sure to mention', 'lead with', 'play up'): that topic is bullet 1 and also appears in the About paragraph.\n" +
           "  - Exclusion words ('leave out', 'don't mention', 'skip', 'downplay'): that fact appears nowhere in the email, or is reduced to a passing mention when asked to downplay.\n" +
+          "  - Reasons for looking ('reasons for looking', 'why he is looking', 'why she wants to leave', 'motivation for a move'): the reasons get their OWN bold section, `**Reasons for Looking:**`, placed directly after the `**Location:**` line and before the closing line, with the text on the same line as the label. Never put the reasons in a What [She/He] Brings bullet or in the About paragraph, and do not repeat the label inside the text. Leave this section out entirely when the guidance does not ask for it.\n" +
           "  - Tone words ('casual', 'warmer', 'more formal', 'punchy', 'conversational'): change the voice of the body copy to match.\n" +
           "  - Any other instruction: do what it says. If one piece of guidance would require inventing a fact or breaking a client-safe rule, skip only that piece and follow the rest.\n" +
           "  - Before you finish, re-read the guidance and check the email against each instruction in it.\n" +

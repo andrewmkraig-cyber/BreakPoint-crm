@@ -68,4 +68,13 @@ assert.equal(
   "Hi there,\n\nHere is a candidate.\n\n**About Sam:**\nSam is a controller.",
 );
 
+// The optional Reasons for Looking section (asked for in the guidance)
+// gets its own paragraph after Location, text inline with the label.
+assert.equal(
+  normalizeSubmittalStructure(
+    "**Location:** Beavercreek, OH **Reasons for Looking:** He wants stronger training. Let me know if you'd like to set up an interview with him this week.",
+  ),
+  "**Location:** Beavercreek, OH\n\n**Reasons for Looking:** He wants stronger training.\n\nLet me know if you'd like to set up an interview with him this week.",
+);
+
 console.log("submittal-structure tests passed");
