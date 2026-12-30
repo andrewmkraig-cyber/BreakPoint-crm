@@ -7,13 +7,14 @@ import { getCurrentUserId } from "@/lib/auth/getCurrentUserId";
 import { ClaimClientButton } from "@/app/clients/[id]/claim-client-button";
 import {
   canonicalStage,
+  addToJobCounts,
   emptyJobCounts,
   normalizeToE164,
-  type JobPipelineCounts,
   type RFClient,
 } from "@/lib/rf-payload-shapes";
 import { getClientByIdentifier } from "@/lib/clients";
 import { cn } from "@/lib/utils";
+import { getJobPipelineCounts } from "@/lib/job-pipeline-counts";
 import { prisma } from "@/lib/prisma";
 import { ContactsTab, type ContactRow } from "@/app/clients/[id]/contacts-tab";
 import { AgreementsTab } from "@/app/clients/[id]/agreements-tab";
@@ -359,11 +360,11 @@ export default async function ClientDetailPage({
   const feePct =
     typeof feePctRaw === "number" ? feePctRaw : typeof feePctRaw === "string" ? parseFloat(feePctRaw) || null : null;
 
-  // These three queries are keyed solely off client.id + organizationId,
+  // These two queries are keyed solely off client.id + organizationId,
   // so nothing among them depends on another's result — they run together
-  // rather than in series. Awaited sequentially they cost three round
+  // rather than in series. Awaited sequentially they cost two round
   // trips to Neon; in parallel they cost one.
-  const [placementGroups, jobPlacementGroups, allJobs] = await Promise.all([
+  const [placementGroups, allJobs] = await Promise.all([
     // Stat strip counts come from Neon Placement.stage (the canonical
     // source of truth post-Phase-5), not from RF payload stage_name.
     // The previous buildClientCounts(candidates) read RFCandidate.jobs[]
@@ -380,24 +381,6 @@ export default async function ClientDetailPage({
         // switch ignores them via the default branch), but excluding at
         // the DB layer guarantees counts.hired never reflects a cancelled
         // placement and matches the user-visible "hired" definition.
-        stage: { not: "cancelled" },
-      },
-      _count: { _all: true },
-    }),
-    // Per-job row counters: another Prisma groupBy keyed by (jobRfId, stage)
-    // so each job's row in the Jobs table reads from canonical Neon stages
-    // rather than RFCandidate.jobs[]. Same pattern as the strip above.
-    // Ace-native Jobs (jobRfId null) aren't in the openJobs/closedJobs RF
-    // arrays anyway so excluding them here matches the table's data source.
-    prisma.placement.groupBy({
-      by: ["jobRfId", "stage"],
-      where: {
-        clientId: client.id,
-        organizationId: client.organizationId,
-        jobRfId: { not: null },
-        // Same rationale as the per-client groupBy above: cancelled rows
-        // would be silently dropped by the JS switch but cleaner to
-        // exclude here so the per-job row counters never reflect them.
         stage: { not: "cancelled" },
       },
       _count: { _all: true },
@@ -425,63 +408,11 @@ export default async function ClientDetailPage({
 
   const counts = emptyJobCounts();
   for (const g of placementGroups) {
-    const bucket = canonicalStage(g.stage);
-    const n = g._count._all;
-    switch (bucket) {
-      case "submitted":
-        counts.submitted += n;
-        counts.totalActive += n;
-        break;
-      case "interviewing":
-        counts.interviewing += n;
-        counts.totalActive += n;
-        break;
-      case "offer":
-        counts.offer += n;
-        counts.totalActive += n;
-        break;
-      case "pending_start":
-        counts.pendingStart += n;
-        counts.totalActive += n;
-        break;
-      case "hired":
-        counts.hired += n;
-        break;
-      default:
-        break;
-    }
+    addToJobCounts(counts, canonicalStage(g.stage), g._count._all);
   }
-  const jobCountsById = new Map<number, JobPipelineCounts>();
-  for (const g of jobPlacementGroups) {
-    if (g.jobRfId == null) continue;
-    const bucket = canonicalStage(g.stage);
-    const n = g._count._all;
-    const pc = jobCountsById.get(g.jobRfId) ?? emptyJobCounts();
-    switch (bucket) {
-      case "submitted":
-        pc.submitted += n;
-        pc.totalActive += n;
-        break;
-      case "interviewing":
-        pc.interviewing += n;
-        pc.totalActive += n;
-        break;
-      case "offer":
-        pc.offer += n;
-        pc.totalActive += n;
-        break;
-      case "pending_start":
-        pc.pendingStart += n;
-        pc.totalActive += n;
-        break;
-      case "hired":
-        pc.hired += n;
-        break;
-      default:
-        break;
-    }
-    jobCountsById.set(g.jobRfId, pc);
-  }
+  // Per-job counts from the same helper the /jobs list uses, keyed by the
+  // job's cuid so jobs created in Ace count the same as imported ones.
+  const jobCountsById = await getJobPipelineCounts(client.organizationId, allJobs);
 
   const openJobs = allJobs.filter((j) => j.isOpen);
   const closedJobs = allJobs.filter((j) => !j.isOpen);
@@ -653,15 +584,7 @@ export default async function ClientDetailPage({
                   <tbody className="divide-y divide-court-border">
                     {[...openJobs, ...closedJobs].map((j) => {
                       const isOpen = j.isOpen;
-                      // jobCountsById is keyed by Placement.jobRfId
-                      // (numeric RF id), so look up by legacyRfId for
-                      // RF-imported jobs. Ace-native jobs (legacyRfId
-                      // null) have no jobRfId-keyed placements and
-                      // legitimately show 0 across the per-stage pills.
-                      const c =
-                        j.legacyRfId != null
-                          ? jobCountsById.get(j.legacyRfId) ?? emptyJobCounts()
-                          : emptyJobCounts();
+                      const c = jobCountsById.get(j.id) ?? emptyJobCounts();
                       return (
                         <tr key={j.id} className="transition hover:bg-brand-tint/40">
                           <td className="px-5 py-2.5">
@@ -687,35 +610,35 @@ export default async function ClientDetailPage({
                             <JobCountPill
                               value={c.submitted}
                               tone="submitted"
-                              href={c.submitted > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.legacyRfId ?? ""}&stage=submitted` : undefined}
+                              href={c.submitted > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.id}&stage=submitted` : undefined}
                             />
                           </td>
                           <td className="px-5 py-2.5 text-right">
                             <JobCountPill
                               value={c.interviewing}
                               tone="interviewing"
-                              href={c.interviewing > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.legacyRfId ?? ""}&stage=interviewing` : undefined}
+                              href={c.interviewing > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.id}&stage=interviewing` : undefined}
                             />
                           </td>
                           <td className="px-5 py-2.5 text-right">
                             <JobCountPill
                               value={c.offer}
                               tone="offer"
-                              href={c.offer > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.legacyRfId ?? ""}&stage=offer` : undefined}
+                              href={c.offer > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.id}&stage=offer` : undefined}
                             />
                           </td>
                           <td className="px-5 py-2.5 text-right">
                             <JobCountPill
                               value={c.pendingStart}
                               tone="pendingStart"
-                              href={c.pendingStart > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.legacyRfId ?? ""}&stage=pending_start` : undefined}
+                              href={c.pendingStart > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.id}&stage=pending_start` : undefined}
                             />
                           </td>
                           <td className="px-5 py-2.5 text-right">
                             <JobCountPill
                               value={c.hired}
                               tone="hired"
-                              href={c.hired > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.legacyRfId ?? ""}&stage=hired` : undefined}
+                              href={c.hired > 0 ? `/pipeline?clientId=${client.id}&jobId=${j.id}&stage=hired` : undefined}
                             />
                           </td>
                         </tr>

@@ -341,62 +341,34 @@ export function emptyJobCounts(): JobPipelineCounts {
   return { submitted: 0, interviewing: 0, offer: 0, pendingStart: 0, hired: 0, totalActive: 0 };
 }
 
-function tallyBucket(counts: JobPipelineCounts, bucket: PipelineBucket): void {
+export function addToJobCounts(
+  counts: JobPipelineCounts,
+  bucket: PipelineBucket,
+  n: number,
+): void {
   switch (bucket) {
     case "submitted":
-      counts.submitted += 1;
-      counts.totalActive += 1;
+      counts.submitted += n;
+      counts.totalActive += n;
       break;
     case "interviewing":
-      counts.interviewing += 1;
-      counts.totalActive += 1;
+      counts.interviewing += n;
+      counts.totalActive += n;
       break;
     case "offer":
-      counts.offer += 1;
-      counts.totalActive += 1;
+      counts.offer += n;
+      counts.totalActive += n;
       break;
     case "pending_start":
-      counts.pendingStart += 1;
-      counts.totalActive += 1;
+      counts.pendingStart += n;
+      counts.totalActive += n;
       break;
     case "hired":
-      counts.hired += 1;
+      counts.hired += n;
       break;
     default:
       break;
   }
-}
-
-// Builds a jobId → counts map by flattening every candidate's `jobs[]` array.
-// Counts only the 5 pipeline stages we care about; "sourced" and "rejected" are ignored.
-export function buildJobCounts(candidates: RFCandidate[]): Map<number, JobPipelineCounts> {
-  const map = new Map<number, JobPipelineCounts>();
-  for (const c of candidates) {
-    const jobs = Array.isArray(c.jobs) ? c.jobs : [];
-    for (const j of jobs) {
-      if (typeof j?.job_id !== "number") continue;
-      const prev = map.get(j.job_id) ?? emptyJobCounts();
-      tallyBucket(prev, canonicalStage(j.stage_name));
-      map.set(j.job_id, prev);
-    }
-  }
-  return map;
-}
-
-// Builds a clientCompanyId → counts map, same rules as buildJobCounts.
-export function buildClientCounts(candidates: RFCandidate[]): Map<number, JobPipelineCounts> {
-  const map = new Map<number, JobPipelineCounts>();
-  for (const c of candidates) {
-    const jobs = Array.isArray(c.jobs) ? c.jobs : [];
-    for (const j of jobs) {
-      const clientId = j?.client_company_id;
-      if (typeof clientId !== "number") continue;
-      const prev = map.get(clientId) ?? emptyJobCounts();
-      tallyBucket(prev, canonicalStage(j.stage_name));
-      map.set(clientId, prev);
-    }
-  }
-  return map;
 }
 
 // Flattens candidates[].jobs[] into one row per submittal across the pipeline stages we care about.

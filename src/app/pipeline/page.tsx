@@ -259,13 +259,14 @@ export default async function PipelinePage({
   // aren't tracked in Neon Placement (consistent with how the client detail
   // counters compute, so the per-client counts match end-to-end).
   const clientFilter = searchParams?.clientId?.trim() || null;
-  // ?jobId=<rfNumeric> filter — emitted by the per-job stage pills in the
-  // client detail Jobs table. Job rows there iterate raw.open_jobs /
-  // raw.closed_jobs, both keyed by the RF numeric id, so jobId here is
-  // matched against Placement.jobRfId. RF-flat rows are skipped when set
-  // (same rationale as the clientId filter — those rows aren't in Neon).
+  // ?jobId=<Job.id> filter, emitted by the per-job stage pills in the client
+  // detail Jobs table. An all-digits value is an old link that carried the
+  // import id instead; both resolve below to one { id, legacyRfId } pair so
+  // every placement on the job matches whichever key it was written with.
+  // RF-flat rows are skipped when it is set, same rationale as the clientId
+  // filter: those rows aren't in Neon.
   const jobIdRaw = searchParams?.jobId?.trim();
-  const jobFilter = jobIdRaw && /^\d+$/.test(jobIdRaw) ? Number(jobIdRaw) : null;
+  const jobFilter = jobIdRaw ? await resolveJobFilter(jobIdRaw) : null;
 
   // Owner scope (Step 4). Default to the signed-in user's own book.
   // Exception: when the page is deep-linked from a client/job stat pill
@@ -522,9 +523,8 @@ export default async function PipelinePage({
       // Per-client filter: drop placements whose clientId doesn't match.
       // Skipped via early-continue so neither counts nor rows include them.
       if (clientFilter && p.clientId !== clientFilter) continue;
-      // Per-job filter: same pattern, matching Placement.jobRfId against
-      // the numeric id passed from the per-row pills on the client page.
-      if (jobFilter !== null && p.jobRfId !== jobFilter) continue;
+      // Per-job filter: same pattern, from the per-row pills on the client page.
+      if (jobFilter !== null && !matchesJob(jobFilter, p.jobId, p.jobRfId)) continue;
       const key = placementKey(p);
       seen.add(key);
       const stageName = p.stage as keyof typeof PIPELINE_LABELS;
@@ -1043,10 +1043,10 @@ export default async function PipelinePage({
     }
     if (jobFilter !== null) {
       appliedRows = appliedRows.filter(
-        (r) => typeof r.jobId === "number" && r.jobId === jobFilter,
+        (r) => r.jobId === jobFilter.id || r.jobId === jobFilter.legacyRfId,
       );
       keptRows = keptRows.filter(
-        (r) => typeof r.jobId === "number" && r.jobId === jobFilter,
+        (r) => r.jobId === jobFilter.id || r.jobId === jobFilter.legacyRfId,
       );
     }
 
@@ -1180,6 +1180,31 @@ export default async function PipelinePage({
       />
     </div>
   );
+}
+
+type JobFilter = { id: string | null; legacyRfId: number | null };
+
+// A job the org does not have resolves to a filter that matches nothing,
+// never to "no filter": a bad link must not show the whole pipeline.
+async function resolveJobFilter(raw: string): Promise<JobFilter> {
+  const org = await getCurrentOrg();
+  const job = await prisma.job.findFirst({
+    where: {
+      organizationId: org.id,
+      ...(/^\d+$/.test(raw) ? { legacyRfId: Number(raw) } : { id: raw }),
+    },
+    select: { id: true, legacyRfId: true },
+  });
+  return job ?? { id: null, legacyRfId: null };
+}
+
+function matchesJob(
+  filter: JobFilter,
+  jobId: string | null,
+  legacyRfId: number | null,
+): boolean {
+  if (filter.id != null && jobId === filter.id) return true;
+  return filter.legacyRfId != null && legacyRfId === filter.legacyRfId;
 }
 
 type PlacementRow = Awaited<ReturnType<typeof prisma.placement.findMany>>[number];

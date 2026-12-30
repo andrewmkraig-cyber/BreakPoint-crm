@@ -1,15 +1,14 @@
 import { JobsView, type JobLifecycle, type JobRow } from "@/app/jobs/jobs-view";
 import {
   normalizeJob,
-  buildJobCounts,
   emptyJobCounts,
 } from "@/lib/rf-payload-shapes";
 import {
-  getRfCandidatesForOrg,
   getRfJobsForOrg,
   syntheticIdFromCuid,
 } from "@/lib/candidates";
 import { getClientsForOrg } from "@/lib/clients";
+import { getJobPipelineCounts } from "@/lib/job-pipeline-counts";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
 import { resolveJobLifecycle } from "@/lib/job-lifecycle";
@@ -85,9 +84,8 @@ export default async function JobsPage({
   try {
     // Phase 2: Jobs list reads from Neon via the broadened shim —
     // includes both RF-imported and Ace-native Jobs in one iteration.
-    const [jobs, candidates, clients, lastTouchedByCuid, org, currentUserId] = await Promise.all([
+    const [jobs, clients, lastTouchedByCuid, org, currentUserId] = await Promise.all([
       getRfJobsForOrg(),
-      getRfCandidatesForOrg(),
       getClientsForOrg(),
       // "Last Edited" rolls up signals beyond Job.updatedAt — placements
       // moving stages and activity-log entries against the job both
@@ -120,7 +118,12 @@ export default async function JobsPage({
       ownerByCompanyId.set(key, c.ownerId);
     }
 
-    const counts = buildJobCounts(candidates);
+    // Stage counts come from live placements, keyed by the job's cuid, so
+    // the numbers here match the Pipeline.
+    const jobKeys = jobs.flatMap((j) =>
+      j._aceJobId ? [{ id: j._aceJobId, legacyRfId: j.id > 0 ? j.id : null }] : [],
+    );
+    const counts = await getJobPipelineCounts(org.id, jobKeys);
     // Map companyId (the numeric reference each JobRow already carries)
     // back to the client's verified flag. Two key paths so both RF-
     // imported and Ace-native clients land in the same map: RF rows key
@@ -136,7 +139,6 @@ export default async function JobsPage({
     }
     const all: (JobRow & { clientOwnerId: string | null })[] = jobs.map((raw) => {
       const j = normalizeJob(raw);
-      const c = counts.get(j.id) ?? emptyJobCounts();
       // Lifecycle pulls from the shim's `_lifecycle` carry-along (set
       // straight from the Neon column); legacy rows that haven't been
       // touched since the migration fall back to the isOpen mapping.
@@ -147,6 +149,7 @@ export default async function JobsPage({
       // would 404 against /jobs/[id]; route via the cuid carried on
       // `_aceJobId` instead.
       const aceJobId = (raw as { _aceJobId?: string })._aceJobId;
+      const c = (aceJobId ? counts.get(aceJobId) : undefined) ?? emptyJobCounts();
       const slug = j.id < 0 && aceJobId ? aceJobId : String(j.id);
       // Prefer the rolled-up signal over the RF payload's last_opened /
       // created_at (which froze at import for RF rows and is undefined
