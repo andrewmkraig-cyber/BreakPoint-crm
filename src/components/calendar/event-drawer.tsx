@@ -34,6 +34,11 @@ import { TimeSelect } from "@/components/calendar/time-select";
 import { Button } from "@/components/ui/button";
 import type { CalendarDrawerCandidatePrefill } from "@/lib/calendar-drawer-context";
 import { triggerCalendarSync } from "@/lib/calendar/trigger-sync";
+import {
+  easternDateInput,
+  easternTimeInput,
+  gridDateInput,
+} from "@/lib/calendar/eastern";
 import type { CalendarEvent, CalendarEventType } from "@/lib/calendar/types";
 import { eventTypeMeta } from "@/lib/calendar/utils";
 import { cn } from "@/lib/utils";
@@ -101,27 +106,11 @@ function roundUpQuarter(d: Date): Date {
   return next;
 }
 
-// Convert a Date to the local "YYYY-MM-DD" and "HH:mm" strings the
-// native date/time inputs expect. We treat all events as
-// America/New_York since the rest of the calendar surface assumes
-// ET; honoring the browser's tz would have us off by hours for
-// recruiters who travel.
-function toDateInput(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 function toUtcDateInput(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-function toTimeInput(d: Date): string {
-  const h = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${h}:${mm}`;
 }
 
 // The wall-clock the recruiter typed into the date/time inputs is
@@ -382,16 +371,16 @@ export function CalendarEventDrawer({
     if (event) {
       setType(event.type);
       setTitle(event.title);
-      setDate(event.allDay ? toUtcDateInput(event.startTime) : toDateInput(event.startTime));
+      setDate(event.allDay ? toUtcDateInput(event.startTime) : easternDateInput(event.startTime));
       // All-day endTime is the EXCLUSIVE end (the day AFTER the last covered
       // day); back up one day to show the recruiter the real last day.
       setAllDayEnd(
         event.allDay
           ? toUtcDateInput(new Date(event.endTime.getTime() - 24 * 60 * 60 * 1000))
-          : toDateInput(event.startTime),
+          : easternDateInput(event.startTime),
       );
-      setStartTime(toTimeInput(event.startTime));
-      setEndTime(toTimeInput(event.endTime));
+      setStartTime(easternTimeInput(event.startTime));
+      setEndTime(easternTimeInput(event.endTime));
       // The drawer's Location row prefers meetLink for display, but
       // when editing the user types a free-form location (room,
       // address, or a different Zoom URL) into the underlying field.
@@ -426,19 +415,19 @@ export function CalendarEventDrawer({
         // still seed endTime (start + 15 min) so switching to a timed
         // type later has a valid range instead of a blank Ends field.
         const start = reminderDefaultTime();
-        setDate(toDateInput(prefill?.date ?? start));
-        setAllDayEnd(toDateInput(prefill?.date ?? start));
-        setStartTime(toTimeInput(start));
+        setDate(prefill ? gridDateInput(prefill.date) : easternDateInput(start));
+        setAllDayEnd(prefill ? gridDateInput(prefill.date) : easternDateInput(start));
+        setStartTime(easternTimeInput(start));
         setEndTime(
-          toTimeInput(new Date(start.getTime() + REMINDER_DEFAULT_LEAD_MS)),
+          easternTimeInput(new Date(start.getTime() + REMINDER_DEFAULT_LEAD_MS)),
         );
       } else if (prefill) {
         // Month-cell clicks pass a date; day-slot clicks pass date +
         // hour + minute. Default end is one hour after start so the
         // form has a valid range without the recruiter having to tab
         // through both fields.
-        setDate(toDateInput(prefill.date));
-        setAllDayEnd(toDateInput(prefill.date));
+        setDate(gridDateInput(prefill.date));
+        setAllDayEnd(gridDateInput(prefill.date));
         if (prefill.hour != null) {
           const h = prefill.hour;
           const m = prefill.minute ?? 0;
@@ -448,19 +437,19 @@ export function CalendarEventDrawer({
           setEndTime(`${pad(endHour)}:${pad(m)}`);
         } else {
           const now = roundUpQuarter(new Date());
-          setStartTime(toTimeInput(now));
+          setStartTime(easternTimeInput(now));
           const end = new Date(now.getTime() + 60 * 60 * 1000);
-          setEndTime(toTimeInput(end));
+          setEndTime(easternTimeInput(end));
         }
       } else {
         // No prefill: open at "today, next quarter hour" so submit can
         // fire immediately without the recruiter typing a date.
         const now = roundUpQuarter(new Date());
-        setDate(toDateInput(now));
-        setAllDayEnd(toDateInput(now));
-        setStartTime(toTimeInput(now));
+        setDate(easternDateInput(now));
+        setAllDayEnd(easternDateInput(now));
+        setStartTime(easternTimeInput(now));
         const end = new Date(now.getTime() + 60 * 60 * 1000);
-        setEndTime(toTimeInput(end));
+        setEndTime(easternTimeInput(end));
       }
       setLocation("");
       setNotes("");
@@ -500,11 +489,11 @@ export function CalendarEventDrawer({
     if (mode !== "create") return;
     if (next === "reminder") {
       const start = reminderDefaultTime();
-      setStartTime(toTimeInput(start));
+      setStartTime(easternTimeInput(start));
       setEndTime(
-        toTimeInput(new Date(start.getTime() + REMINDER_DEFAULT_LEAD_MS)),
+        easternTimeInput(new Date(start.getTime() + REMINDER_DEFAULT_LEAD_MS)),
       );
-      setDate((d) => d || toDateInput(start));
+      setDate((d) => d || easternDateInput(start));
       setMeetingType("none");
     }
   }
@@ -1679,8 +1668,8 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 // guests plus the verbatim invite copy the recipient was emailed (D1's
 // stored sent body, routed through event.meta by calendar/page.tsx). This
 // REPLACES the generic event editor for interview tiles so clicking one
-// shows what was sent, not a date/tz/guests form. Times render with the
-// same browser-local read the grid uses, so they match the tile.
+// shows what was sent, not a date/tz/guests form. Times render in Eastern,
+// the same as the grid, so they match the tile.
 function InterviewDetailCard({
   event,
   onOpenCandidate,
@@ -1689,16 +1678,19 @@ function InterviewDetailCard({
   onOpenCandidate: (candidateId: string) => void;
 }) {
   const whenLabel = `${event.startTime.toLocaleDateString(undefined, {
+    timeZone: DEFAULT_TIMEZONE,
     weekday: "short",
     month: "short",
     day: "numeric",
   })} · ${event.startTime.toLocaleTimeString(undefined, {
+    timeZone: DEFAULT_TIMEZONE,
     hour: "numeric",
     minute: "2-digit",
   })} – ${event.endTime.toLocaleTimeString(undefined, {
+    timeZone: DEFAULT_TIMEZONE,
     hour: "numeric",
     minute: "2-digit",
-  })}`;
+  })} ET`;
   const body = event.meta?.trim() ?? "";
   const where = event.location?.trim() || null;
   const meet = event.meetLink || null;

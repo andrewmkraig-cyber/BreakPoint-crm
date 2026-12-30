@@ -6,6 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LeadTimePicker, leadsSummary } from "@/components/calendar/lead-time-picker";
 import { TimeSelect } from "@/components/calendar/time-select";
 import { Button } from "@/components/ui/button";
+import {
+  easternDateInput,
+  easternInputToInstant,
+  easternTimeInput,
+} from "@/lib/calendar/eastern";
 import type { CalendarReminder } from "@/lib/calendar/types";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +29,8 @@ type Props = {
   ) => Promise<void>;
   onDelete: (id: string) => void;
 };
+
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
 
 export function CalendarRemindersPanel({
   reminders,
@@ -88,8 +95,8 @@ export function CalendarRemindersPanel({
                   scrollIntoViewOnMount
                   initial={{
                     title: r.title,
-                    date: isoDate(r.reminderAt),
-                    time: hhmm(r.reminderAt),
+                    date: easternDateInput(r.reminderAt),
+                    time: easternTimeInput(r.reminderAt),
                     leads: r.notifyLeadsMin,
                   }}
                   onCancel={() => onEdit(null)}
@@ -224,10 +231,14 @@ function ReminderForm({
   // hunting for the row's separate trash button.
   onDelete?: () => void;
 }) {
-  const today = useMemo(() => new Date(), []);
+  // Now, rounded up to a slot the TimeSelect offers.
+  const soon = useMemo(
+    () => new Date(Math.ceil(Date.now() / QUARTER_HOUR_MS) * QUARTER_HOUR_MS),
+    [],
+  );
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [date, setDate] = useState(initial?.date ?? isoDate(today));
-  const [time, setTime] = useState(initial?.time ?? nextQuarterHour(today));
+  const [date, setDate] = useState(initial?.date ?? easternDateInput(soon));
+  const [time, setTime] = useState(initial?.time ?? easternTimeInput(soon));
   const [leads, setLeads] = useState<number[]>(
     initial && initial.leads.length > 0 ? initial.leads : [15],
   );
@@ -249,7 +260,7 @@ function ReminderForm({
     e.preventDefault();
     const trimmed = title.trim();
     if (!trimmed || !date || !time) return;
-    const reminderAt = new Date(`${date}T${time}`);
+    const reminderAt = easternInputToInstant(date, time);
     if (Number.isNaN(reminderAt.getTime())) return;
     setSubmitting(true);
     try {
@@ -326,28 +337,4 @@ function ReminderForm({
       </div>
     </form>
   );
-}
-
-function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function hhmm(d: Date): string {
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function pad(n: number): string {
-  return n.toString().padStart(2, "0");
-}
-
-// Next 15-minute boundary at or after `from`, so a new reminder opens on
-// a slot the TimeSelect offers.
-function nextQuarterHour(from: Date): string {
-  const minutes = Math.ceil(from.getMinutes() / 15) * 15;
-  const hour = (from.getHours() + Math.floor(minutes / 60)) % 24;
-  const mins = minutes % 60;
-  return `${pad(hour)}:${pad(mins)}`;
 }

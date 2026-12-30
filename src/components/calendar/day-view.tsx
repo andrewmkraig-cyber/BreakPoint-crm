@@ -4,6 +4,7 @@ import { MapPin, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { toEasternWall } from "@/lib/calendar/eastern";
 import type { CalendarEvent, CalendarTeamMember } from "@/lib/calendar/types";
 import { googleEventColorStyle } from "@/lib/calendar/google-colors";
 import {
@@ -90,8 +91,8 @@ export function CalendarDayView({
   const [liveNow, setLiveNow] = useState<Date>(now);
   useEffect(() => {
     if (!isToday) return;
-    setLiveNow(new Date());
-    const id = window.setInterval(() => setLiveNow(new Date()), 60_000);
+    setLiveNow(toEasternWall(new Date()));
+    const id = window.setInterval(() => setLiveNow(toEasternWall(new Date())), 60_000);
     return () => window.clearInterval(id);
   }, [isToday, displayDate]);
 

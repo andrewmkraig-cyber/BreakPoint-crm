@@ -20,6 +20,7 @@ import type {
   CalendarTeamMember,
   CalendarView,
 } from "@/lib/calendar/types";
+import { allDayToWall, toEasternWall } from "@/lib/calendar/eastern";
 import { triggerCalendarSync } from "@/lib/calendar/trigger-sync";
 import {
   addDays,
@@ -189,8 +190,9 @@ export function CalendarView({
 
   // currentDate is the navigation anchor. Week view shows the week
   // containing it; day view shows it; month view shows its month.
-  const [currentDate, setCurrentDate] = useState<Date>(initialDate);
-  const today = initialDate;
+  // Both are Eastern wall-clock dates, like everything the grids draw.
+  const today = useMemo(() => toEasternWall(initialDate), [initialDate]);
+  const [currentDate, setCurrentDate] = useState<Date>(today);
 
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -262,7 +264,10 @@ export function CalendarView({
   // the click used to do nothing. We synthesize a one-off seed from the
   // grid pseudo-event so EVERY reminder tile opens its editor on click.
   const [editingSeed, setEditingSeed] = useState<CalendarReminder | null>(null);
-  const openEdit = (ev: CalendarEvent) => {
+  const openEdit = (drawn: CalendarEvent) => {
+    // The grids draw Eastern copies of the events; editing needs the real one.
+    const ev = events.find((e) => e.id === drawn.id);
+    if (!ev) return;
     if (ev.aceReminderId) {
       const inList = reminders.some((r) => r.id === ev.aceReminderId);
       if (!inList) {
@@ -367,6 +372,16 @@ export function CalendarView({
     [router],
   );
 
+  // What the grids draw: the same events on the Eastern clock.
+  const easternEvents = useMemo(
+    () =>
+      events.map((e) => {
+        const toWall = e.allDay ? allDayToWall : toEasternWall;
+        return { ...e, startTime: toWall(e.startTime), endTime: toWall(e.endTime) };
+      }),
+    [events],
+  );
+
   // Events flow to the grid views with a single parent-level filter
   // pass for event types. Member-based hiding is still handled inside
   // each grid (so a co-owned event stays visible until every owner is
@@ -374,8 +389,8 @@ export function CalendarView({
   // event-type filter lives here because all three grids share the
   // same answer and shouldn't each re-derive it.
   const filteredEvents = useMemo(() => {
-    if (selectedEventTypes.size === 0) return events;
-    return events.filter((e) => {
+    if (selectedEventTypes.size === 0) return easternEvents;
+    return easternEvents.filter((e) => {
       // "candidate" doesn't have its own chip in the legend — fold it
       // under "other" so a candidate call still shows when the user
       // narrows to "Other", instead of vanishing into nowhere.
@@ -383,7 +398,7 @@ export function CalendarView({
         e.type === "candidate" ? "other" : e.type;
       return selectedEventTypes.has(effective);
     });
-  }, [events, selectedEventTypes]);
+  }, [easternEvents, selectedEventTypes]);
 
   const goPrev = () => {
     if (view === "day") setCurrentDate((d) => addDays(d, -1));
