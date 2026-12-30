@@ -1,7 +1,10 @@
 # Ace Roadmap
-Last updated: 2026-10-20 · Ace 103.0
+Last updated: 2026-12-30 · Ace 104.0
 
 ## Active Build Sequence
+
+### DONE (Ace 104.0, 2026-12-30)
+Full detail in ACE_STATE.md. One revenue number on every screen, live job counts, Eastern calendar, CPA and pay autofill. From the same review, Andrew declined: fee required on every placement, Today queue, team board, ranking jobs by fee, blocking submittals without an agreement, automation alerts.
 
 ### NEXT: ZoomInfo Part 2, once Test connection reads Connected
 Wire `searchZoomInfoContacts` into the BD contact-list flow beside Apollo (pick the provider per run, or ZoomInfo as fallback when Apollo returns no emails), and `enrichZoomInfoCompany` into new-client creation. Blocked on Andrew's ZoomInfo API credentials and confirmation that the plan includes API access.
@@ -38,7 +41,7 @@ Full detail in ACE_STATE.md ▸ Ace 102.2.
 
 ### Open follow-ups from Ace 102.2
 
-**26. The Billing Tower's quarter boundary is server-local time.** `getCurrentQuarterBillingSummary` and the drill-down route build the window with `new Date(year, month, 1)`, which is UTC on Vercel and Eastern locally. Placements no longer care (they book on a date-only start), but a retained invoice due exactly on a quarter's first day at UTC midnight sits on the wrong side of the line in prod. Route the tower's window through the Eastern-time `etWindow` the goals engine uses.
+**26. DONE (Ace 104.0, `billingDayMarker`).** ~~The Billing Tower's quarter boundary is server-local time.~~ `getCurrentQuarterBillingSummary` and the drill-down route build the window with `new Date(year, month, 1)`, which is UTC on Vercel and Eastern locally. Placements no longer care (they book on a date-only start), but a retained invoice due exactly on a quarter's first day at UTC midnight sits on the wrong side of the line in prod. Route the tower's window through the Eastern-time `etWindow` the goals engine uses.
 
 
 ### DONE this session (Ace 102.0 - fee override round-trip + consulting invoice edit/delete, 2026-09-22)

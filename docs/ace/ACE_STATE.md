@@ -1,8 +1,22 @@
 # ACE_STATE.md
-Last updated: 2026-10-20 · Ace 103.0
-Current Version: Ace 103.0
-Last Shipped: 2026-10-20
+Last updated: 2026-12-30 · Ace 104.0
+Current Version: Ace 104.0
+Last Shipped: 2026-12-30
 Live at: ace.breakpointtalent.com
+
+## What Shipped in Ace 104.0 - one revenue number, live job counts, Eastern calendar, CPA and pay autofill (2026-12-30)
+
+From Austin's Ace review. Andrew took items 1, 2, 8 and 10 and passed on 3 to 7 and 9 (Tenzin Wangyal has no fee because that deal is a replacement). No schema migration. RfId goes 86 -> 87: `src/lib/job-pipeline-counts.ts` reads `jobRfId` / `legacyRfId` only to place a row that has no `jobId`.
+
+**One revenue number (`a5b37a7`).** The Clubhouse said 16% of goal and Metrics 35% for the same quarter. The Clubhouse measured the goal on billed ($20,250), Metrics and Goals on placed ($44,350). The annual targets differed too ($300k hardcoded on the Clubhouse, $500k in the Goal table), and Collected read $20,250 / $64,875 for Q4 and $154,625 / $159,625 for the year because Goals ignored the $5,000 Ross Talent refund. Now Placed, Billed and Collected each have one definition, read by Clubhouse, Goals, Metrics, Placements, Invoices and Wilson. The rule is in ACE_RULES.md. The Clubhouse gained a Placed figure with its own drill-down, and its goal runs on Placed. Clubhouse Collected is now cash received in the period, so Billed is no longer Collected plus Outstanding. The hardcoded targets are gone; a window with no goal says "No goal set".
+
+**Live job counts (`94b4810`).** /jobs counted stage names frozen in the import payload; the client Jobs table grouped on the import id, which jobs created in Ace do not have. Both now read `getJobPipelineCounts`. The client pills link to the pipeline by `Job.id`, and old numeric links still work.
+
+**Eastern calendar (`df409e6`).** The calendar read the viewer's computer clock while the Clubhouse read Eastern. The event editor also filled its boxes from the viewer's clock and saved them as Eastern, so pressing Save from another zone moved the meeting. Everything goes through `src/lib/calendar/eastern.ts`. Nothing changes for a viewer already in Eastern.
+
+**CPA and pay autofill (`05f41e9`).** `/api/cron/candidate-autofill`, every 15 minutes. Works back through everyone on file 40 at a time, then only touches candidates with a new resume, note or call. The rules are in ACE_RULES.md.
+
+**Verified** with a full `next build`, a local Postgres seeded with the real 2026 deals (Q3, Q4 and YTD matched the live figures to the dollar), and Chrome in Eastern and Rome time. The autofill was run end to end against a stand-in for Claude, not the live model.
 
 ## What Shipped in Ace 103.0 - a placement can fall off without being cancelled (2026-10-20)
 
@@ -262,6 +276,10 @@ Also added an inline-image button to the composer toolbar. Pasting a screenshot 
 **Not browser-verified.** Every change passed `next build`, `tsc --noEmit`, `next lint` and `check:ui`, and the email bodies were test-rendered across full / sparse / vowel-title cases. Andrew verified cancel and reinstate live. The announcement send, the deal-type control and voice dictation on the iOS PWA are unverified in a real browser.
 
 ## Next Task
+**Set the 2027 revenue goals on the Goals tab.** None exist, so from January 1 the Clubhouse, Metrics and Placements read "No goal set". Then spot-check about ten autofilled candidates: the Activity line on each says where the answer came from.
+
+Earlier, still open:
+
 **Andrew books Katana Myers as William Abston's (or Isaac LyBurtus's) replacement** from her profile: Placement, Deal Type Replacement, Choose who they are replacing, pick, Make Placement. Then check the Placements tab: Replacements Owed shows that row as "Booked · Katana Myers", Katana sits in Pending Start with a $0 fee and no guarantee countdown, and the Hired tab still shows the original greyed. If the client is paying for the replacement, type the fee in the flat fee box before saving.
 
 Previously planned (now shipped): the replacement picker (Part 2 of Ace 103.0). When Deal Type is set to Replacement in either placement editor, open a follow-up popup: "Who is this person replacing?" listing this client's fell-off placements first (Replacements Owed), then its other hired placements, with a name search as fallback. Save the pick to `Placement.replacesPlacementId` (column already exists). The Replacements Owed card then flips that row to "Booked · <name>", the announcement email gets a "Replacing: <name>" line, and the ledger shows "Replacement for <name>". A replacement with a $0 fee must save cleanly (it is a free replacement under guarantee).
