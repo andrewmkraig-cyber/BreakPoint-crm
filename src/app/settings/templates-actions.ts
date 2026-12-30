@@ -220,11 +220,9 @@ const CANDIDATE_CONFIRMATION_DEFAULT = {
   category: "submittal",
   body:
     "Hi [Candidate First Name],\n\n" +
-    "Good news - your profile has been submitted to [Client Company Name].\n\n" +
-    "Please read below and then hit reply on this email and state: Understood!\n\n" +
-    "This email serves as confirmation that BreakPoint Talent has reviewed your resume and submitted it directly to our client, [Client Company Name], for their [Job Title] position.\n\n" +
-    "Please do not apply directly nor contact [Client Company Name]. We will be managing all feedback and next steps on your behalf.\n\n" +
-    "We will keep you posted on feedback/next steps once we hear from them.",
+    "Good news - BreakPoint Talent has reviewed your resume and submitted it to our client, [Client Company Name], for their [Job Title] position.\n\n" +
+    "Please reply to this email with: Understood!\n\n" +
+    "Please do not apply directly or contact [Client Company Name]. We will manage all feedback and next steps on your behalf and keep you posted once we hear from them.",
 } as const;
 
 const OFFER_ACCEPTANCE_DEFAULT = {
