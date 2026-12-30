@@ -1435,16 +1435,18 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
       "Confident, concise, recruiter voice. Never fabricate facts not in the source data. " +
       "Always tie the candidate's background to the specific role: this is a targeted pitch, not a generic summary. " +
       "Tie it by CHOOSING which facts to show, never by narrating the match. The client wrote the job posting, so never tell them a fact lines up with what they asked for. " +
-      "Andrew (the recruiter) may add generation guidance. His guidance is a direct instruction, not a suggestion: it decides length, tone, which facts lead, which sources to draw from, and what to leave out. " +
+      "The email is sent by the recruiter under their own name, so it is ALWAYS written in the first person from the recruiter's perspective: 'I', 'me', 'my'. " +
+      "NEVER refer to the recruiter in the third person or by name: no first name, no 'the recruiter', no 'our recruiter', no 'BreakPoint's recruiter'. When the guidance says 'I' or 'my' (for example 'say I like his personality'), that is the sender speaking, so write 'I really liked his personality', never '<Name> liked his personality' or 'the recruiter liked his personality'. " +
+      "The sender may add generation guidance, written in their own voice. That guidance is a direct instruction, not a suggestion: it decides length, tone, which facts lead, which sources to draw from, and what to leave out. " +
       "The only things it cannot change are the section markers, the greeting and closing lines, the Comp Target and Location rules, client-safe judgment, and the ban on invented facts.",
     messages: [
       {
         role: "user",
         content:
           (recruiterInstructions
-            ? "=== Andrew's generation guidance (read this first; apply every instruction in it; it outranks the defaults below) ===\n" +
+            ? "=== The sender's generation guidance (read this first; apply every instruction in it; it outranks the defaults below) ===\n" +
               recruiterInstructions.slice(0, 3000) +
-              "\n=== end of Andrew's guidance ===\n\n"
+              "\n=== end of the sender's guidance ===\n\n"
             : "") +
           `You are writing a candidate submittal for ${fullName} for the ${input.job.title} role at ${input.job.clientName || "the client"}. ` +
           "Write a targeted submittal email that makes the case for why THIS candidate fits THIS role, not a generic candidate summary. " +
@@ -1461,7 +1463,7 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
           "- <Bullet 1: strongest relevant point, naturally labeled>\n" +
           "- <Bullet 2>\n" +
           "- <Bullet 3>\n" +
-          "- <Bullet 4; 3 to 4 bullets by default, fewer when Andrew asks for short>\n\n" +
+          "- <Bullet 4; 3 to 4 bullets by default, fewer when the guidance asks for short>\n\n" +
           "**Technically:**\n" +
           "- <Honest assessment of their technical toolkit: concrete tools / stacks / certifications that match the role>\n\n" +
           "**Comp Target:** <the number or range on its own; if unknown, say 'Open / to be discussed'. Never compare it to the client's posted range.>\n\n" +
@@ -1481,7 +1483,8 @@ export async function generateSubmittalWriteup(input: SubmittalInput): Promise<s
           "- Dash bullets ('- ') only; never '•', '*', or numbered lists.\n" +
           "- Do NOT include a signature or 'Dear'; the recruiter's email signature handles closings.\n" +
           "- Do NOT paraphrase the whole job description; pull the parts that matter and tie them to the candidate.\n" +
-          "- Andrew's generation guidance, when present at the top of this message, outranks every default in this template except the section markers, the greeting and closing lines, the Comp Target and Location rules, and the no-fabrication rule. Apply each instruction in it literally:\n" +
+          "- First person only. The sender is the recruiter, so any opinion or impression of the candidate is 'I' ('I liked his personality', 'I was impressed by'). The sender's name and the phrase 'the recruiter' must not appear anywhere in the email. 'I' and 'my' in the guidance mean the sender.\n" +
+          "- The sender's generation guidance, when present at the top of this message, outranks every default in this template except the section markers, the greeting and closing lines, the Comp Target and Location rules, and the no-fabrication rule. Apply each instruction in it literally:\n" +
           "  - Length words ('short', 'brief', 'tight', 'quick', 'concise', 'keep it to two bullets'): About becomes 1 to 2 sentences, What [She/He] Brings becomes 2 bullets of one sentence each, Technically becomes one short line. Cut adjectives and context before cutting facts.\n" +
           "  - Source words ('from the call', 'what she told me', 'the conversation', 'our screen', 'the transcript'): lead with facts from the Candidate call context section. Use the candidate's own specifics from that call (numbers, reasons, timelines, motivations, what they are looking for) in client-safe wording, and let resume facts fill in only what the call did not cover. Never say the facts came from a call.\n" +
           "  - Emphasis words ('focus on', 'highlight', 'make sure to mention', 'lead with', 'play up'): that topic is bullet 1 and also appears in the About paragraph.\n" +
