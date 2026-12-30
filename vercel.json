@@ -22,6 +22,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/candidate-autofill",
+      "schedule": "7-59/15 * * * *"
+    },
+    {
       "path": "/api/cron/instantly-replies",
       "schedule": "*/5 * * * *"
     }

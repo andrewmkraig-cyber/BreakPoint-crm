@@ -95,6 +95,16 @@ export function describeActivity(
   switch (actionType) {
     case "candidate_created":
       return "Candidate created";
+    case "candidate_autofilled": {
+      const part = (label: string, value: string | null, from: string | null) =>
+        value ? `${label}: ${value}${from ? ` (${from})` : ""}` : null;
+      const cpa = readActivityString(meta, "cpa");
+      const parts = [
+        part("CPA", cpa === "YES" ? "Yes" : cpa === "NO" ? "No" : null, readActivityString(meta, "cpaFrom")),
+        part("expected pay", readActivityString(meta, "comp"), readActivityString(meta, "compFrom")),
+      ].filter(Boolean);
+      return `Ace filled in ${parts.join("; ")}`;
+    }
     case "candidate_applied_to_job": {
       const at = clientName ? ` at ${clientName}` : "";
       return `Applied to ${jobTitle ?? "a job"}${at}`;

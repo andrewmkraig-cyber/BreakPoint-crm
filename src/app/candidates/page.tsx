@@ -1554,7 +1554,7 @@ export default function CandidatesPage() {
               </div>
             </div>
             {/* CPA. Reads the recorded Candidate.cpa column only - it
-                never scans notes, tags, or resume text. Yes and No each
+                never scans notes, tags, or resume text itself. Yes and No each
                 return only candidates explicitly marked that way, so
                 anyone still Unknown appears in neither. */}
             <div className="mt-1.5">

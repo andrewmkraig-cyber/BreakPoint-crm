@@ -9,8 +9,10 @@
 // Three real states, no null. UNKNOWN is the column default and means
 // "nobody has recorded this yet" - it is NOT a synonym for NO, and the
 // search filter deliberately excludes it from BOTH the Yes and the No
-// result sets. CPA is only ever set by a human on the profile; it is
-// never inferred from notes, tags, skills, or resume text.
+// result sets. A person sets it on the profile, or Ace fills a blank from
+// something that states it outright (src/lib/candidate-autofill.ts), logged
+// to the candidate's Activity. It is never guessed from skills or tags, and
+// "not mentioned" stays UNKNOWN.
 
 export const CPA_VALUES = ["UNKNOWN", "YES", "NO"] as const;
 

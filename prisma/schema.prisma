@@ -534,12 +534,12 @@ model Placement {
 // involvement in the save path. `rfId` is intentionally nullable and is
 // NOT populated at create time; it's reserved for a future manual-pull or
 // admin-tool scenario, not for automatic sync.
-// CPA credential, recorded by hand on the candidate profile. Three real
+// CPA credential, recorded on the candidate profile. Three real
 // states: the recruiter has confirmed the candidate IS a CPA, has
 // confirmed they are NOT, or nobody has asked yet. UNKNOWN is the
 // default and is NOT a null - every row carries one of the three, so no
-// consumer needs a null branch. Never inferred from notes, tags, or
-// resume text; only a human sets it.
+// consumer needs a null branch. Set by a person, or filled from a blank by
+// src/lib/candidate-autofill.ts when a resume, note or call states it.
 enum CpaStatus {
   UNKNOWN
   YES

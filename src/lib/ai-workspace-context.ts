@@ -1286,7 +1286,7 @@ async function extractTextFromResumeFile(input: {
 // lazily extracts from stored PDF/DOCX/text bytes. It also returns hasResume
 // separately so a parse miss is never mislabeled as "no resume on file."
 // Tenant-scoped via organizationId.
-async function extractResumeTextForCandidate(
+export async function extractResumeTextForCandidate(
   candidateId: string,
   organizationId: string,
   maxChars: number,
