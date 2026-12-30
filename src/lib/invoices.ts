@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
-import { periodRange } from "@/lib/period-utils";
+import { goalsPeriod } from "@/app/dashboard/goals-period";
+import { getRevenueEvents, sumEventCents } from "@/lib/billing-events";
 import {
   DEFAULT_PAYMENT_TERMS_DAYS,
   addDaysUtc,
@@ -613,13 +614,13 @@ function toCents(amount: Prisma.Decimal | null): number {
 
 export async function getInvoiceSummary(organizationId: string): Promise<InvoiceSummary> {
   const now = new Date();
-  const { start: qStart, endExclusive: qEnd } = periodRange("THIS_QUARTER", now);
+  const quarter = goalsPeriod({ grain: "QUARTER", offset: 0 }, now);
+  const qEnd = quarter.endExclusive;
 
   const [
     outstanding,
     overdue,
-    billedQ,
-    collectedQ,
+    revenue,
     draftCount,
     currentQuarterOutstanding,
   ] = await Promise.all([
@@ -631,22 +632,9 @@ export async function getInvoiceSummary(organizationId: string): Promise<Invoice
       where: { organizationId, status: "SENT", dueDate: { lt: now } },
       select: { feeAmount: true },
     }),
-    prisma.invoice.findMany({
-      where: {
-        organizationId,
-        status: { in: ["SENT", "PAID"] },
-        sentAt: { gte: qStart, lt: qEnd },
-      },
-      select: { feeAmount: true },
-    }),
-    prisma.invoice.findMany({
-      where: {
-        organizationId,
-        status: "PAID",
-        paidAt: { gte: qStart, lt: qEnd },
-      },
-      select: { feeAmount: true },
-    }),
+    // Billed and Collected are the app-wide figures, not a count of invoice
+    // rows, so these two tiles match the Clubhouse and Goals.
+    getRevenueEvents(organizationId, quarter.rangeStart, quarter.rangeEnd, prisma),
     prisma.invoice.count({
       // Drafts KPI represents sendable drafts only; future installment
       // drafts live in the separate Future Invoices section and would
@@ -675,10 +663,10 @@ export async function getInvoiceSummary(organizationId: string): Promise<Invoice
     outstandingCount: outstanding.length,
     overdueCents: overdue.reduce((s, r) => s + toCents(r.feeAmount), 0),
     overdueCount: overdue.length,
-    billedThisQuarterCents: billedQ.reduce((s, r) => s + toCents(r.feeAmount), 0),
-    billedThisQuarterCount: billedQ.length,
-    collectedThisQuarterCents: collectedQ.reduce((s, r) => s + toCents(r.feeAmount), 0),
-    collectedThisQuarterCount: collectedQ.length,
+    billedThisQuarterCents: sumEventCents(revenue.billed),
+    billedThisQuarterCount: revenue.billed.length,
+    collectedThisQuarterCents: sumEventCents(revenue.collected),
+    collectedThisQuarterCount: revenue.collected.length,
     currentQuarterOutstandingCents: currentQuarterOutstanding.reduce(
       (s, r) => s + toCents(r.feeAmount),
       0,

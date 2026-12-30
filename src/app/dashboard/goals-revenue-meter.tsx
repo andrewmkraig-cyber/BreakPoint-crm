@@ -15,10 +15,10 @@ export function usd(n: number): string {
 // component. Its chrome, percent, pace marker and figures all come from
 // GoalMeter (Ace 99.3); what is particular to revenue is only the fill.
 //
-// The three fills are NESTED, not stacked end to end. earned >= billed >=
-// collected describes the same money at three stages of one pipe, so
-// drawing them as segments that add up would triple-count it. Each is drawn
-// from the left edge at its own absolute width, widest behind narrowest.
+// The three fills are NESTED, not stacked end to end. Placed, billed and
+// collected are three readings of the same money, so drawing them as
+// segments that add up would triple-count it. Each is drawn from the left
+// edge at its own absolute width.
 //
 // COLOUR IS NEVER THE ONLY CUE. The bands differ by brand-green opacity,
 // and opacity alone fails for anyone who cannot separate the steps - so
@@ -49,7 +49,7 @@ export function GoalsRevenueMeter({
   const tiers: MeterTier[] = [
     {
       key: "earned",
-      label: "Earned",
+      label: "Placed",
       value: revenue?.earned ?? pacing.actual,
       fill: "bg-court-brand/40",
     },
@@ -70,15 +70,6 @@ export function GoalsRevenueMeter({
       showDaysRemaining={showDaysRemaining}
       actualsOnly={actualsOnly}
       fill={{ kind: "tiers", tiers }}
-      footnote={
-        revenue?.billedExceedsEarned ? (
-          <p className="mt-4 rounded-lg bg-court-surface-subtle px-3 py-2 text-[11px] text-court-fg-muted">
-            Billed is above earned for this period, which means an invoice has no
-            live placement behind it. Both figures are shown as measured - neither
-            has been adjusted.
-          </p>
-        ) : undefined
-      }
     />
   );
 }

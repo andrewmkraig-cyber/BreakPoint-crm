@@ -19,16 +19,15 @@ import { parseReminderToolInput } from "@/lib/claude-panel/reminders";
 import { createContact } from "@/lib/contacts";
 import { normalizeToE164 } from "@/lib/rf-payload-shapes";
 // Revenue reads the goals engine and nothing else. ACE_RULES 99.1: one
-// definition per surface - `earned` / `billed` / `collected` are resolved
-// here exactly as the Goals tab and Clubhouse resolve them, so Wilson can
-// never quote a number that disagrees with the screen. The exported WHERE
-// builders are reused for the per-deal breakdown for the same reason: the
-// list and the total are filtered by the same rules.
+// definition per surface - placed / billed / collected are resolved here
+// exactly as the Goals tab and Clubhouse resolve them, so Wilson can never
+// quote a number that disagrees with the screen. The per-deal breakdown
+// comes from the same functions as the totals for the same reason.
 import {
-  billedInvoiceWhere,
-  earnedPlacementWhere,
+  listPlacedDeals,
   resolveRevenue,
 } from "@/lib/goals/metrics";
+import { getRevenueEvents } from "@/lib/billing-events";
 import { goalsPeriod, type GoalsGrain } from "@/app/dashboard/goals-period";
 
 export const DATA_TOOLS: Anthropic.Tool[] = [
@@ -1741,16 +1740,9 @@ async function runGetRevenue(
 
   const lines: string[] = [];
   lines.push(`Revenue for ${period.label} (whole desk):`);
-  lines.push(`- Earned: ${money0(revenue.earned)} - fees on deals placed in this period, plus retained engagements booked in it. This is the number the desk is paced against.`);
-  lines.push(`- Billed: ${money0(revenue.billed)} - invoices sent or paid, dated by when they were sent.`);
-  lines.push(`- Collected: ${money0(revenue.collected)} - invoices actually paid, dated by payment.`);
-  if (revenue.billedExceedsEarned) {
-    // Surfaced, never clamped: billed above earned means an invoice has no
-    // live placement behind it, which is a real data problem.
-    lines.push(
-      "- WARNING: billed came out ABOVE earned. That should not happen and usually means an invoice is attached to a cancelled or wrong placement. Tell the recruiter to check it.",
-    );
-  }
+  lines.push(`- Placed: ${money0(revenue.earned)} - fees on deals closed in this period, plus retained engagements booked in it. This is the number the goal is paced against.`);
+  lines.push(`- Billed: ${money0(revenue.billed)} - fees whose candidate started (or whose installment came due) in this period, paid or not, less refunds.`);
+  lines.push(`- Collected: ${money0(revenue.collected)} - cash received in this period, less refunds.`);
 
   if (!args.includeDeals) {
     lines.push(
@@ -1759,72 +1751,38 @@ async function runGetRevenue(
     return lines.join("\n");
   }
 
-  const [placements, invoices] = await Promise.all([
-    prisma.placement.findMany({
-      where: earnedPlacementWhere(orgId, period.start, period.endExclusive, null),
-      select: {
-        id: true,
-        placedAt: true,
-        feeTotal: true,
-        offerTitle: true,
-        candidate: { select: { firstName: true, lastName: true } },
-        client: { select: { name: true } },
-        job: { select: { title: true } },
-      },
-      orderBy: { placedAt: "desc" },
-      take: 50,
-    }),
-    prisma.invoice.findMany({
-      where: billedInvoiceWhere(orgId, period.start, period.endExclusive, null),
-      select: {
-        invoiceNumber: true,
-        sentAt: true,
-        paidAt: true,
-        status: true,
-        feeAmount: true,
-        candidate: { select: { firstName: true, lastName: true } },
-        client: { select: { name: true } },
-      },
-      orderBy: { sentAt: "desc" },
-      take: 50,
-    }),
+  const [deals, events] = await Promise.all([
+    listPlacedDeals(orgId, period.rangeStart, period.rangeEnd, null),
+    getRevenueEvents(orgId, period.rangeStart, period.rangeEnd, prisma),
   ]);
 
   lines.push("");
-  if (placements.length === 0) {
-    lines.push("Deals behind Earned: none in this period.");
+  if (deals.length === 0) {
+    lines.push("Deals behind Placed: none in this period.");
   } else {
-    lines.push(`Deals behind Earned (${placements.length}):`);
-    placements.forEach((p, i) => {
-      const who = p.candidate
-        ? joinName(p.candidate.firstName, p.candidate.lastName)
-        : "(unknown candidate)";
-      const role = p.job?.title ?? p.offerTitle ?? "(unknown role)";
-      const cl = p.client?.name ?? "(unknown client)";
+    lines.push(`Deals behind Placed (${deals.length}):`);
+    deals.forEach((d, i) => {
+      const fee = d.amount == null ? "no fee entered" : money0(d.amount);
       lines.push(
-        `${i + 1}. ${who}, ${role}, ${cl}, ${money0(Number(p.feeTotal ?? 0))}, placed ${formatDateLabel(p.placedAt)}`,
+        `${i + 1}. ${d.candidateName ?? "(no candidate)"}, ${d.role ?? "(unknown role)"}, ${d.clientName ?? "(unknown client)"}, ${fee}, placed ${formatDateLabel(d.placedAt)}`,
       );
     });
-    lines.push(
-      "Retained engagements also count toward Earned and are not in this list; if the total is bigger than these deals add up to, the difference is retained.",
-    );
   }
 
-  lines.push("");
-  if (invoices.length === 0) {
-    lines.push("Invoices behind Billed: none in this period.");
-  } else {
-    lines.push(`Invoices behind Billed (${invoices.length}):`);
-    invoices.forEach((inv, i) => {
-      const who = inv.candidate
-        ? joinName(inv.candidate.firstName, inv.candidate.lastName)
-        : "(no candidate)";
-      const cl = inv.client?.name ?? "(unknown client)";
-      lines.push(
-        `${i + 1}. ${inv.invoiceNumber}, ${cl}, ${who}, ${money0(Number(inv.feeAmount ?? 0))}, ${inv.status}, sent ${formatDateLabel(inv.sentAt)}${inv.paidAt ? `, paid ${formatDateLabel(inv.paidAt)}` : ""}`,
-      );
-    });
-  }
+  const describe = (e: (typeof events.billed)[number], date: Date) => {
+    const who = e.placement.candidate
+      ? joinName(e.placement.candidate.firstName, e.placement.candidate.lastName)
+      : "(no candidate)";
+    const what = e.source === "refund" ? "refund" : e.status === "paid" ? "paid" : "not paid";
+    return `${e.placement.client?.name ?? "(unknown client)"}, ${who}, ${money0(e.amountCents / 100)}, ${what}, ${formatDateLabel(date)}`;
+  };
+  const section = (name: string, rows: string[]) => {
+    lines.push("");
+    lines.push(rows.length === 0 ? `Lines behind ${name}: none in this period.` : `Lines behind ${name} (${rows.length}):`);
+    rows.forEach((r, i) => lines.push(`${i + 1}. ${r}`));
+  };
+  section("Billed", events.billed.map((e) => describe(e, e.bookedAt)));
+  section("Collected", events.collected.map((e) => describe(e, e.paidAt ?? e.scheduledAt)));
 
   return lines.join("\n");
 }

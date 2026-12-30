@@ -1,76 +1,81 @@
 "use server";
 
+import { goalsPeriod } from "@/app/dashboard/goals-period";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
+import { getRevenueEvents, summarizeBillingEvents } from "@/lib/billing-events";
+import { listPlacedDeals, resolvePlacements } from "@/lib/goals/metrics";
+import { getRevenueTarget } from "@/lib/goals/revenue-target";
 import { prisma } from "@/lib/prisma";
-import {
-  ANNUAL_REVENUE_GOAL_USD,
-  QUARTERLY_REVENUE_GOAL_USD,
-} from "@/app/dashboard/goal-pacing";
-import { getBillingSummaryForRange } from "@/lib/billing-events";
-import { timeRange, type TimeRangeSelection } from "@/lib/time-range";
+import type { TimeRangeSelection } from "@/lib/time-range";
 
 export type BillingTowerData = {
-  revenueUsd: number;
-  revenueCount: number;
-  // Paid subset of revenue. revenue = collected + outstanding, to the cent.
+  // Fees on deals closed in the window. The goal is measured on this.
+  placedUsd: number;
+  placedCount: number;
+  // Fees that booked in the window (by start date), paid or not.
+  billedUsd: number;
+  billedCount: number;
+  // Cash that arrived in the window, whichever period it was billed in.
   collectedUsd: number;
   collectedCount: number;
+  // The unpaid part of billedUsd.
   outstandingUsd: number;
   outstandingCount: number;
-  goalUsd: number;
+  // Null when no goal is set for the window.
+  goalUsd: number | null;
   goalPct: number;
   goalPeriodLabel: string;
   // Plain-English label of the selected window. "Q3 2026" / "YTD 2026".
   periodLabel: string;
 };
 
-// Goal for the selected window. Quarter windows target one quarter. Annual
-// / YTD shows revenue year-to-date, but progress is against the annual goal.
-function goalForSelection(sel: TimeRangeSelection): {
-  usd: number;
-  periodLabel: string;
-} {
-  if (sel.grain === "ALL") {
-    // Lifetime has no target; the strip renders a "no goal" cell.
-    return { usd: 0, periodLabel: "Lifetime" };
-  }
-  if (sel.grain === "YEAR") {
-    return { usd: ANNUAL_REVENUE_GOAL_USD, periodLabel: "Annual Goal" };
-  }
-  return { usd: QUARTERLY_REVENUE_GOAL_USD, periodLabel: "Quarterly Goal" };
-}
-
-// Compute the full Billing Tower payload for a window — Revenue,
-// Collected, Outstanding, Goal Progress + label. Used both by the initial render
-// (my-dashboard.tsx passes the current-quarter payload down) and the
-// dropdown-driven refetch (financial-strip.tsx calls this server
-// action when the user picks a different window).
+// The full Billing Tower payload for a window. Used by the initial render
+// (my-dashboard.tsx passes the current quarter down) and by the
+// dropdown-driven refetch in financial-strip.tsx.
+//
+// Nothing is calculated here. Placed, Billed and Collected are the same
+// three measures Goals, Metrics and Invoices show, from the same functions,
+// and the target is the one set on the Goals tab.
 export async function getBillingTowerData(
   selection: TimeRangeSelection,
 ): Promise<BillingTowerData> {
   const org = await getCurrentOrg();
-  const now = new Date();
-  const range = timeRange(selection, now);
-  const summary = await getBillingSummaryForRange(
-    org.id,
-    range.start,
-    range.endExclusive,
-    prisma,
-  );
-  const revenueUsd = summary.revenueCents / 100;
-  const goal = goalForSelection(selection);
-  const goalUsd = goal.usd;
-  const goalPct = goalUsd > 0 ? (revenueUsd / goalUsd) * 100 : 0;
+  const { rangeStart, rangeEnd, label } = goalsPeriod(selection);
+
+  const goalPeriod =
+    selection.grain === "QUARTER"
+      ? ("QUARTERLY" as const)
+      : selection.grain === "YEAR"
+        ? ("ANNUAL" as const)
+        : null;
+
+  const [deals, placedCount, events, goalUsd] = await Promise.all([
+    listPlacedDeals(org.id, rangeStart, rangeEnd, null),
+    resolvePlacements(org.id, rangeStart, rangeEnd, null),
+    getRevenueEvents(org.id, rangeStart, rangeEnd, prisma),
+    goalPeriod ? getRevenueTarget(org.id, goalPeriod, rangeStart) : null,
+  ]);
+
+  const placedUsd = deals.reduce((s, d) => s + (d.amount ?? 0), 0);
+  const billed = summarizeBillingEvents(events.billed);
+  const collected = summarizeBillingEvents(events.collected);
   return {
-    revenueUsd,
-    revenueCount: summary.revenueCount,
-    collectedUsd: summary.collectedCents / 100,
-    collectedCount: summary.collectedCount,
-    outstandingUsd: summary.outstandingCents / 100,
-    outstandingCount: summary.outstandingCount,
+    placedUsd,
+    placedCount,
+    billedUsd: billed.revenueCents / 100,
+    billedCount: billed.revenueCount,
+    collectedUsd: collected.collectedCents / 100,
+    collectedCount: collected.collectedCount,
+    outstandingUsd: billed.outstandingCents / 100,
+    outstandingCount: billed.outstandingCount,
     goalUsd,
-    goalPct,
-    goalPeriodLabel: goal.periodLabel,
-    periodLabel: range.label,
+    goalPct: goalUsd ? (placedUsd / goalUsd) * 100 : 0,
+    goalPeriodLabel:
+      goalPeriod === "QUARTERLY"
+        ? "Quarterly Goal"
+        : goalPeriod === "ANNUAL"
+          ? "Annual Goal"
+          : label,
+    periodLabel: label,
   };
 }

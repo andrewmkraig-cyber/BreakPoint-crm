@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import {
@@ -47,37 +48,31 @@ const BILLING_TOWER_OPTIONS = (
 
 // Popup heading per drillable number. Matches the tile labels exactly.
 const DRILLDOWN_TITLE = {
-  revenue: "Revenue Billed",
+  placed: "Revenue Placed",
+  billed: "Revenue Billed",
   collected: "Cash Collected",
   outstanding: "Outstanding",
 } as const;
 
-// Billing Tower summary strip. One big-panel card with a header row
-// ("Billing Tower" eyebrow + period selector) and a metrics row
-// underneath: Revenue Billed / Cash Collected / Outstanding / Goal
-// Progress. Four across at xl; below that the three money figures share
+// Billing Tower summary strip: Placed / Billed / Collected / Outstanding and
+// Goal Progress. Five across at xl; below that the four money figures share
 // a row and Goal Progress drops to its own full-width row.
 //
-// Period selector drives a server-action refetch — picking Next
-// Quarter pulls Q3's revenue + outstanding + goal progress through the
-// shared billing-events helper, not a client-side filter on whatever
-// data was sent at first paint. Initial values arrive as props so the
-// first render is server-rendered (no client fetch waterfall) and only
-// the dropdown changes trigger an action.
+// The period selector refetches through a server action rather than
+// filtering what was sent at first paint. Initial values arrive as props so
+// the first render needs no client fetch.
 //
-// Semantics (matching getBillingTowerData / getBillingSummaryForRange):
-//   Revenue     - every event booked in the selected period (bookedAt:
-//                 the placement's start date, or an installment's day of
-//                 its schedule), whatever the client's payment terms do to
-//                 the due date. "Booked placement revenue" - paid + unpaid
-//                 both count.
-//   Collected   - the paid subset of Revenue, same window and same
-//                 bucketing. Revenue = Collected + Outstanding, always.
-//   Outstanding — the unpaid subset of Revenue. Period-bounded, so
-//                 selecting Next Quarter shows the next-quarter
-//                 outstanding only.
-//   Goal        — % of revenue against the period's dollar target.
-//                 Quarters: quarterly goal. Annual / YTD: annual goal.
+//   Placed      - fees on deals closed in the period.
+//   Billed      - fees that booked in the period, by the candidate's start
+//                 date (or an installment's own day), less refunds.
+//   Collected   - cash that arrived in the period, whichever period it was
+//                 billed in, less refunds. So Billed is NOT Collected plus
+//                 Outstanding.
+//   Outstanding - the unpaid part of Billed.
+//   Goal        - Placed against the target set on the Goals tab.
+//
+// The same three measures, from the same functions, feed Goals, Metrics,
+// Placements, Invoices and Wilson.
 
 export function FinancialStrip({
   initial,
@@ -95,31 +90,35 @@ export function FinancialStrip({
   // Which tower number is drilled into, if any. Mirrors the KPI-tile
   // pattern in clubhouse-kpi-grid.tsx — click the number, get the rows
   // behind it. Goal Progress is not drillable: it is a ratio of Revenue
-  // against a fixed target, so its rows ARE the Revenue rows.
+  // against a fixed target, so its rows ARE the Placed rows.
   const [drilldown, setDrilldown] = useState<keyof typeof DRILLDOWN_TITLE | null>(null);
 
   // The number reads the REAL percentage (114% when the quarter beats its
   // goal, Andrew 2026-09-25); only the bar's fill is capped at full.
   const goalPct = Math.max(0, data.goalPct);
-  const revenueMeta =
-    data.revenueCount > 0
-      ? `${data.revenueCount} placement${data.revenueCount === 1 ? "" : "s"}`
+  const placedMeta =
+    data.placedCount > 0
+      ? `${data.placedCount} placement${data.placedCount === 1 ? "" : "s"}`
       : "No placements yet";
+  const billedMeta =
+    data.billedCount > 0
+      ? `${data.billedCount} billed, by start date`
+      : "Nothing billed yet";
   const collectedMeta =
     data.collectedCount > 0
-      ? `${data.collectedCount} paid invoice${data.collectedCount === 1 ? "" : "s"}`
+      ? `${data.collectedCount} payment${data.collectedCount === 1 ? "" : "s"} received`
       : "Nothing collected yet";
   const outstandingMeta =
     data.outstandingCount > 0
       ? `${data.outstandingCount} open invoice${data.outstandingCount === 1 ? "" : "s"}`
       : "No open invoices";
   // Positive = still to go, negative = over the goal. GoalStat words it.
-  const remainingUsd = data.goalUsd - data.revenueUsd;
+  const remainingUsd = (data.goalUsd ?? 0) - data.placedUsd;
 
   function onPeriodChange(next: TimeRangeSelection) {
     setSelection(next);
     // Server action returns the full Billing Tower payload for the
-    // selected window — Revenue, Outstanding, Goal, label. useTransition
+    // selected window. useTransition
     // keeps the previous tile values visible (with opacity-60) while
     // the fetch is in flight so the UI doesn't blink to zeros.
     startTransition(async () => {
@@ -144,18 +143,26 @@ export function FinancialStrip({
       </div>
       <div
         className={cn(
-          "mt-2.5 grid grid-cols-1 items-center gap-5 transition-opacity sm:grid-cols-3 sm:gap-7 xl:grid-cols-[1fr_1fr_1fr_1.4fr]",
+          "mt-2.5 grid grid-cols-2 items-center gap-5 transition-opacity sm:grid-cols-4 sm:gap-4 xl:grid-cols-[1fr_1fr_1fr_1fr_1.5fr] xl:gap-5",
           pending && "opacity-60",
         )}
       >
         <Stat
-          label="Revenue Billed"
-          value={formatUsdExact(data.revenueUsd)}
-          meta={revenueMeta}
-          onDrill={() => setDrilldown("revenue")}
+          label="Placed"
+          value={formatUsdExact(data.placedUsd)}
+          meta={placedMeta}
+          onDrill={() => setDrilldown("placed")}
         />
         <Stat
-          label="Cash Collected"
+          label="Billed"
+          value={formatUsdExact(data.billedUsd)}
+          meta={billedMeta}
+          dim={data.billedUsd === 0}
+          divider
+          onDrill={() => setDrilldown("billed")}
+        />
+        <Stat
+          label="Collected"
           value={formatUsdExact(data.collectedUsd)}
           meta={collectedMeta}
           divider
@@ -228,10 +235,10 @@ function Stat({
         : {})}
       className={cn(
         "flex min-w-0 flex-col",
-        divider && "sm:border-l-2 sm:border-court-border-soft sm:pl-5",
+        divider && "sm:border-l-2 sm:border-court-border-soft sm:pl-4",
         // Affordance is a color shift on the number, not a padded hover
         // block: the stats sit in a fixed grid with a left-edge divider on
-        // Collected and Outstanding, so any margin/padding change would slide that rule
+        // every figure after the first, so any margin/padding change would slide that rule
         // and the number out of their designed positions.
         onDrill &&
           "group cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-court-brand/40",
@@ -242,12 +249,10 @@ function Stat({
       </div>
       <div
         className={cn(
-          // Exact dollars are longer than the old compact form
-          // ($1,250,000 vs $1.25M). From sm to lg the three money figures
-          // share a row beside the sidebar at their tightest; the number
-          // steps down there so a seven-figure annual total can't run
-          // under the divider.
-          "mt-0.5 font-serif text-[32px] font-bold leading-none tracking-[-0.02em] tabular-nums transition-colors sm:text-[26px] lg:text-[32px]",
+          // Exact dollars are long ($1,250,000). The number steps down
+          // where four figures share the row at their tightest, so a
+          // seven-figure annual total can't run under the divider.
+          "mt-0.5 font-serif text-[26px] font-bold leading-none tracking-[-0.02em] tabular-nums transition-colors sm:text-[20px] lg:text-[26px]",
           dim ? "text-court-fg-dim" : "text-court-fg",
           onDrill && "group-hover:text-court-brand-dark",
         )}
@@ -272,30 +277,40 @@ function GoalStat({
   pct,
   remainingUsd,
 }: {
-  goalUsd: number;
+  goalUsd: number | null;
   goalPeriodLabel: string;
   pct: number;
   remainingUsd: number;
 }) {
-  if (goalUsd <= 0) {
-    // Lifetime (or any window without a dollar target): there is nothing
-    // to pace against, so say so instead of showing 0% of $0.
+  if (!goalUsd) {
+    // Lifetime has no goal by design; a quarter or year has none until one
+    // is set. Either way say so instead of showing 0% of $0.
+    const lifetime = goalPeriodLabel === "Lifetime";
     return (
-      <div className="flex min-w-0 flex-col sm:col-span-3 sm:border-t-2 sm:border-court-border-soft sm:pt-4 xl:col-span-1 xl:border-l-2 xl:border-t-0 xl:pl-6 xl:pt-0">
+      <div className="col-span-2 flex min-w-0 flex-col sm:col-span-4 sm:border-t-2 sm:border-court-border-soft sm:pt-4 xl:col-span-1 xl:border-l-2 xl:border-t-0 xl:pl-6 xl:pt-0">
         <div className="text-[10px] font-extrabold uppercase tracking-wide text-court-brand-dark">
           Goal Progress · {goalPeriodLabel}
         </div>
         <div className="mt-0.5 font-serif text-[20px] font-bold leading-tight tracking-[-0.01em] text-court-fg-dim">
-          No goal for this window
+          {lifetime ? "No goal for this window" : "No goal set"}
         </div>
         <div className="mt-1 text-[11.5px] text-court-fg-muted">
-          Pick a quarter or year to see pace to goal.
+          {lifetime ? (
+            "Pick a quarter or year to see pace to goal."
+          ) : (
+            <Link
+              href="/dashboard?tab=goals"
+              className="font-semibold text-court-brand hover:underline"
+            >
+              Set one on the Goals tab
+            </Link>
+          )}
         </div>
       </div>
     );
   }
   return (
-    <div className="flex min-w-0 flex-col sm:col-span-3 sm:border-t-2 sm:border-court-border-soft sm:pt-4 xl:col-span-1 xl:border-l-2 xl:border-t-0 xl:pl-6 xl:pt-0">
+    <div className="col-span-2 flex min-w-0 flex-col sm:col-span-4 sm:border-t-2 sm:border-court-border-soft sm:pt-4 xl:col-span-1 xl:border-l-2 xl:border-t-0 xl:pl-6 xl:pt-0">
       <div className="text-[10px] font-extrabold uppercase tracking-wide text-court-brand-dark">
         Goal Progress · {formatUsdExact(goalUsd)} {goalPeriodLabel}
       </div>

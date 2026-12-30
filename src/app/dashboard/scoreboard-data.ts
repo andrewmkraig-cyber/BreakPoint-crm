@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
 import { getClientLeaderboard } from "@/lib/goals/client-leaderboard";
+import { resolveRevenue } from "@/lib/goals/metrics";
 import { getRfClientsForOrg, getRfJobsForOrg, syntheticIdFromCuid } from "@/lib/candidates";
 import { normalizeClient, normalizeJob } from "@/lib/rf-payload-shapes";
 import {
@@ -174,13 +175,11 @@ export type ScoreboardData = {
     // left scheduled → $3.75K.
     pendingInvoicesUsd: number;
     pendingInvoicesCount: number;
-    // Billed — SENT invoice events with dueDate in the selected
-    // period. PAID is intentionally OUT: an invoice that's been paid
-    // belongs to Collected, not Billed. The same $3.75K can never
-    // simultaneously appear in both columns.
-    billedUsd: number;
-    // Collected — PAID invoice events bucketed by paidAt in the
-    // selected period.
+    // Awaiting payment: SENT invoices due in the selected period and not
+    // paid yet. Deliberately not called "Billed": Billed means the same
+    // thing on every screen (see getRevenueEvents) and this is not it.
+    awaitingPaymentUsd: number;
+    // Collected: the app-wide figure for the selected period.
     collectedUsd: number;
   };
   topClients: Array<{
@@ -209,7 +208,15 @@ export type ScoreboardData = {
 };
 
 export async function getScoreboardData(
-  range: { label: string; start: Date; endExclusive: Date },
+  range: {
+    label: string;
+    start: Date;
+    endExclusive: Date;
+    // The same window as inclusive UTC calendar-date markers, for the goals
+    // engine. Both forms come from goalsPeriod().
+    rangeStart: Date;
+    rangeEnd: Date;
+  },
 ): Promise<ScoreboardData> {
   const org = await getCurrentOrg();
   const now = new Date();
@@ -496,13 +503,21 @@ export async function getScoreboardData(
   // but no invoices yet".
   const pipelineValueUsd = pipelineValueUsdRaw > 0 ? pipelineValueUsdRaw : null;
 
+  // Collected is the app-wide figure, so this card matches the Clubhouse and
+  // Goals for the same period.
+  const periodRevenue = await resolveRevenue(
+    org.id,
+    range.rangeStart,
+    range.rangeEnd,
+    null,
+  );
+
   // Cash Forecast buckets, walked once over the placement set so the
   // same $3.75K never lands in two columns. See cashForecast comment
   // on the return type for the per-bucket contract.
   let pendingCents = 0;
   let pendingCount = 0;
-  let billedCents = 0;
-  let collectedCents = 0;
+  let awaitingPaymentCents = 0;
   const cashForecastEvents = [
     ...cashForecastPlacements.flatMap((p) =>
       expandPlacementBillingEvents(p as PlacementForBilling),
@@ -520,28 +535,17 @@ export async function getScoreboardData(
         pendingCents += e.amountCents;
         pendingCount += 1;
       }
-      // Billed: SENT invoices whose dueDate (scheduledAt for invoice
-      // events) lands in the selected period. PAID intentionally
-      // excluded — those graduated to Collected.
+      // Awaiting payment: SENT invoices whose dueDate (scheduledAt for
+      // invoice events) lands in the selected period and are not paid yet.
       if (e.status === "sent" && e.scheduledAt >= periodStart && e.scheduledAt < periodEnd) {
-        billedCents += e.amountCents;
-      }
-      // Collected: PAID invoices bucketed by paidAt in the selected
-      // period.
-      if (
-        e.status === "paid" &&
-        e.paidAt &&
-        e.paidAt >= periodStart &&
-        e.paidAt < periodEnd
-      ) {
-        collectedCents += e.amountCents;
+        awaitingPaymentCents += e.amountCents;
       }
     }
   }
   const pendingInvoicesUsd = Math.round(pendingCents / 100);
   const pendingInvoicesCount = pendingCount;
-  const billedUsd = Math.round(billedCents / 100);
-  const collectedUsd = Math.round(collectedCents / 100);
+  const awaitingPaymentUsd = Math.round(awaitingPaymentCents / 100);
+  const collectedUsd = periodRevenue.collected;
   // Avg Fee Size. Normal placements keep reading bare Placement.feeTotal -
   // the deliberate "typical deal size, not a sum of installments" decision
   // stands untouched for them. A RETAINED placement has its money on the
@@ -692,20 +696,10 @@ export async function getScoreboardData(
   // placements (their money is on the RetainedSearch invoice), so the
   // hand-rolled retained fold-in that used to sit here is gone with the
   // rest. That is the open item in ACE_ROADMAP.md, not a regression here.
-  //
-  // The window is converted to UTC calendar-date MARKERS, which is what the
-  // goals engine's etWindow expects; `range` carries local-time instants.
-  const rangeStartMarker = new Date(
-    Date.UTC(periodStart.getFullYear(), periodStart.getMonth(), periodStart.getDate()),
-  );
-  const rangeEndInstant = new Date(periodEnd.getTime() - 1);
-  const rangeEndMarker = new Date(
-    Date.UTC(rangeEndInstant.getFullYear(), rangeEndInstant.getMonth(), rangeEndInstant.getDate()),
-  );
   const leaderboard = await getClientLeaderboard({
     organizationId: org.id,
-    rangeStart: rangeStartMarker,
-    rangeEnd: rangeEndMarker,
+    rangeStart: range.rangeStart,
+    rangeEnd: range.rangeEnd,
   });
   const topClients = [...leaderboard]
     // The leaderboard keeps a client with ANY activity in the window,
@@ -822,7 +816,7 @@ export async function getScoreboardData(
     cashForecast: {
       pendingInvoicesUsd,
       pendingInvoicesCount,
-      billedUsd,
+      awaitingPaymentUsd,
       collectedUsd,
     },
     topClients,

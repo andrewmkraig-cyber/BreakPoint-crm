@@ -2,14 +2,16 @@ import type React from "react";
 import { BreakdownViewSwitch } from "@/components/charts/breakdown-view-switch";
 import { SharePie, type PieSlice } from "@/components/charts/share-pie";
 import { RevenuePaceChart } from "@/components/charts/revenue-pace-chart";
-import { prisma } from "@/lib/prisma";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
 import {
   DEFAULT_TIME_RANGE,
-  timeRange,
   type TimeRangeSelection,
 } from "@/lib/time-range";
-import { QUARTERLY_REVENUE_GOAL_USD } from "@/app/dashboard/goal-pacing";
+import { goalsPeriod } from "@/app/dashboard/goals-period";
+import { billingDayMarker } from "@/lib/billing-events";
+import { getClientLeaderboard } from "@/lib/goals/client-leaderboard";
+import { listPlacedDeals, type PlacedDeal } from "@/lib/goals/metrics";
+import { getRevenueTarget } from "@/lib/goals/revenue-target";
 
 // The three Revenue cards (By client / Average deal size / Trend) lifted out of
 // the deleted "Revenue & Profitability" Finances tab and mounted above
@@ -23,22 +25,6 @@ const USD_NO_CENTS = new Intl.NumberFormat("en-US", {
 
 function formatUsd(n: number): string {
   return USD_NO_CENTS.format(Math.round(n));
-}
-
-function decimalToNumber(d: { toString(): string } | null): number {
-  if (d == null) return 0;
-  const n = Number(d.toString());
-  return Number.isFinite(n) ? n : 0;
-}
-
-function joinName(
-  firstName: string | null | undefined,
-  lastName: string | null | undefined,
-): string {
-  return [firstName, lastName]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(" ");
 }
 
 const MONTH_FULL = [
@@ -59,141 +45,31 @@ type DealSizeRow = {
   revenueUsd: number;
 };
 
-// The three sources every Revenue card draws from: invoices sent or paid
-// in the window, placements booked in it (for per-client counts), and
-// booked-but-uninvoiced placements whose fee counts as revenue already.
-// Shared with AverageDealSizePanel on the Metrics tab so both tabs agree.
-async function loadRevenueSources(orgId: string, revStart: Date, revEnd: Date) {
-  const [revenueInvoices, placementsYtd, uninvoicedPlacementsPeriod] =
-    await Promise.all([
-      prisma.invoice.findMany({
-        where: {
-          organizationId: orgId,
-          status: { in: ["SENT", "PAID"] },
-          OR: [
-            { sentAt: { gte: revStart, lt: revEnd } },
-            { paidAt: { gte: revStart, lt: revEnd } },
-          ],
-        },
-        select: {
-          feeAmount: true,
-          sentAt: true,
-          paidAt: true,
-          id: true,
-          invoiceNumber: true,
-          placementId: true,
-          roleTitle: true,
-          clientId: true,
-          client: { select: { name: true } },
-          candidate: { select: { firstName: true, lastName: true } },
-          placement: {
-            select: {
-              candidate: { select: { firstName: true, lastName: true } },
-              job: { select: { title: true } },
-              offerTitle: true,
-            },
-          },
-        },
-      }),
-      prisma.placement.findMany({
-        where: {
-          organizationId: orgId,
-          placedAt: { gte: revStart, lt: revEnd },
-        },
-        select: { clientId: true },
-      }),
-      // Uninvoiced placements (locked fee, no invoice yet) folded into the
-      // same revenue aggregations as invoiced placements, mirroring the
-      // Clubhouse Billing Tower's "earned this period" semantic.
-      prisma.placement.findMany({
-        where: {
-          organizationId: orgId,
-          stage: { in: ["pending_start", "hired"] },
-          feeTotal: { gt: 0 },
-          invoices: { none: {} },
-          // A placement that filled a retained search has NO invoice of its
-          // own (the engagement's invoice hangs off the RetainedSearch, with
-          // placementId null), so it would otherwise sail through the
-          // `invoices: { none: {} }` test above and add its feeTotal on top
-          // of the retained invoice the query's other arm already counted.
-          // That is the double-count this excludes.
-          retainedSearchId: null,
-          placedAt: { gte: revStart, lt: revEnd },
-        },
-        select: {
-          id: true,
-          feeTotal: true,
-          placedAt: true,
-          clientId: true,
-          client: { select: { name: true } },
-          candidate: { select: { firstName: true, lastName: true } },
-          job: { select: { title: true } },
-          offerTitle: true,
-        },
-      }),
-    ]);
-  return { revenueInvoices, placementsYtd, uninvoicedPlacementsPeriod };
-}
+// Every card here reads PLACED revenue - deals closed in the window - from
+// the goals engine, so the client totals, the average and the trend add up
+// to the same figure the Clubhouse and Goals pace on. They used to mix
+// invoices sent, invoices paid and uninvoiced fees into a number no other
+// screen showed.
 
-type RevenueSources = Awaited<ReturnType<typeof loadRevenueSources>>;
-
-// One row per deal (placement, or a stray invoice without one), largest
-// first, with the period average across every deal, not just the top six.
-function buildDealSize(
-  revenueInvoices: RevenueSources["revenueInvoices"],
-  uninvoicedPlacementsPeriod: RevenueSources["uninvoicedPlacementsPeriod"],
-) {
-  const dealSizeMap = new Map<string, DealSizeRow>();
-  function addDealSizeRow(row: DealSizeRow) {
-    const existing = dealSizeMap.get(row.id);
-    if (existing) {
-      existing.revenueUsd += row.revenueUsd;
-      return;
-    }
-    dealSizeMap.set(row.id, row);
-  }
-  for (const inv of revenueInvoices) {
-    const candidateName = joinName(
-      inv.candidate?.firstName ?? inv.placement?.candidate?.firstName,
-      inv.candidate?.lastName ?? inv.placement?.candidate?.lastName,
-    );
-    const clientName = inv.client?.name ?? "Unattached";
-    const roleTitle =
-      inv.roleTitle?.trim() ||
-      inv.placement?.offerTitle?.trim() ||
-      inv.placement?.job?.title?.trim() ||
-      "";
-    addDealSizeRow({
-      id: inv.placementId ? `placement:${inv.placementId}` : `invoice:${inv.id}`,
-      name: candidateName || clientName || inv.invoiceNumber,
-      detail: [clientName, roleTitle].filter(Boolean).join(" · "),
-      revenueUsd: decimalToNumber(inv.feeAmount),
-    });
-  }
-  for (const p of uninvoicedPlacementsPeriod) {
-    const candidateName = joinName(p.candidate?.firstName, p.candidate?.lastName);
-    const clientName = p.client?.name ?? "Unattached";
-    const roleTitle = p.offerTitle?.trim() || p.job?.title?.trim() || "";
-    addDealSizeRow({
-      id: `placement:${p.id}`,
-      name: candidateName || clientName,
-      detail: [clientName, roleTitle].filter(Boolean).join(" · "),
-      revenueUsd: p.feeTotal ?? 0,
-    });
-  }
-  const dealSizeRows = Array.from(dealSizeMap.values())
-    .filter((r) => r.revenueUsd > 0)
+// One row per deal with a fee, largest first, with the period average across
+// every one of them, not just the top six. Free replacements and deals with
+// no fee entered yet are left out so they cannot drag the average down.
+function buildDealSize(deals: PlacedDeal[]) {
+  const rows: DealSizeRow[] = deals
+    .filter((d) => (d.amount ?? 0) > 0)
+    .map((d) => ({
+      id: d.id,
+      name: d.candidateName || d.clientName || "Unknown",
+      detail: [d.clientName, d.role].filter(Boolean).join(" · "),
+      revenueUsd: d.amount ?? 0,
+    }))
     .sort((a, b) => b.revenueUsd - a.revenueUsd);
-  const dealSizeTotalUsd = dealSizeRows.reduce((s, r) => s + r.revenueUsd, 0);
-  const averageDealUsd =
-    dealSizeRows.length > 0 ? dealSizeTotalUsd / dealSizeRows.length : 0;
-  const dealSizeTop = dealSizeRows.slice(0, 6);
-  const dealSizeMaxUsd = dealSizeTop[0]?.revenueUsd ?? 0;
+  const totalUsd = rows.reduce((s, r) => s + r.revenueUsd, 0);
   return {
-    top: dealSizeTop,
-    averageDealUsd,
-    totalDeals: dealSizeRows.length,
-    maxUsd: dealSizeMaxUsd,
+    top: rows.slice(0, 6),
+    averageDealUsd: rows.length > 0 ? totalUsd / rows.length : 0,
+    totalDeals: rows.length,
+    maxUsd: rows[0]?.revenueUsd ?? 0,
   };
 }
 
@@ -205,13 +81,10 @@ export async function AverageDealSizePanel({
   selection?: TimeRangeSelection;
 } = {}) {
   const org = await getCurrentOrg();
-  const range = timeRange(selection, new Date());
-  const { revenueInvoices, uninvoicedPlacementsPeriod } = await loadRevenueSources(
-    org.id,
-    range.start,
-    range.endExclusive,
+  const { rangeStart, rangeEnd } = goalsPeriod(selection);
+  const deal = buildDealSize(
+    await listPlacedDeals(org.id, rangeStart, rangeEnd, null),
   );
-  const deal = buildDealSize(revenueInvoices, uninvoicedPlacementsPeriod);
   return (
     <AverageDealSizeCard
       rows={deal.top}
@@ -230,9 +103,7 @@ export async function RevenueCards({
   const org = await getCurrentOrg();
   const now = new Date();
   const year = now.getFullYear();
-  const range = timeRange(selection, now);
-  const revStart = range.start;
-  const revEnd = range.endExclusive;
+  const { rangeStart, rangeEnd, label: periodLabel } = goalsPeriod(selection, now);
 
   // Current calendar quarter bounds — for the Trend card. Months are
   // 0-indexed (April = 3, June = 5), so qStartMonth jumps in steps of 3.
@@ -242,52 +113,26 @@ export async function RevenueCards({
   const qStart = new Date(year, qStartMonth, 1);
   const qEnd = new Date(year, qStartMonth + 3, 1);
 
-  const { revenueInvoices, placementsYtd, uninvoicedPlacementsPeriod } =
-    await loadRevenueSources(org.id, revStart, revEnd);
+  // The Trend card always shows the current quarter, whatever period the
+  // page is on, so it loads its own window.
+  const quarter = goalsPeriod({ grain: "QUARTER", offset: 0 }, now);
+  const [leaderboard, periodDeals, quarterDeals, quarterGoalUsd] = await Promise.all([
+    getClientLeaderboard({ organizationId: org.id, rangeStart, rangeEnd }),
+    listPlacedDeals(org.id, rangeStart, rangeEnd, null),
+    listPlacedDeals(org.id, quarter.rangeStart, quarter.rangeEnd, null),
+    getRevenueTarget(org.id, "QUARTERLY", quarter.rangeStart),
+  ]);
 
-  const periodLabel = range.label;
-
-  // Placement counts per client.
-  const placementsByClient = new Map<string, number>();
-  for (const p of placementsYtd) {
-    if (p.clientId) {
-      placementsByClient.set(
-        p.clientId,
-        (placementsByClient.get(p.clientId) ?? 0) + 1,
-      );
-    }
-  }
-  const totalPlacementsYtd = placementsYtd.length;
-
-  // By Client: aggregate invoice revenue per client.
-  const byClientMap = new Map<string, ClientRow>();
-  for (const inv of revenueInvoices) {
-    const id = inv.clientId ?? "__unattached__";
-    const name = inv.client?.name ?? "Unattached";
-    const existing = byClientMap.get(id) ?? {
-      id,
-      name,
-      revenueUsd: 0,
-      placements: id === "__unattached__" ? 0 : (placementsByClient.get(id) ?? 0),
-    };
-    existing.revenueUsd += decimalToNumber(inv.feeAmount);
-    byClientMap.set(id, existing);
-  }
-  for (const p of uninvoicedPlacementsPeriod) {
-    const id = p.clientId ?? "__unattached__";
-    const name = p.client?.name ?? "Unattached";
-    const existing = byClientMap.get(id) ?? {
-      id,
-      name,
-      revenueUsd: 0,
-      placements: id === "__unattached__" ? 0 : (placementsByClient.get(id) ?? 0),
-    };
-    existing.revenueUsd += p.feeTotal ?? 0;
-    byClientMap.set(id, existing);
-  }
-  const byClientAll = Array.from(byClientMap.values()).sort(
-    (a, b) => b.revenueUsd - a.revenueUsd,
-  );
+  const byClientAll: ClientRow[] = leaderboard
+    .filter((r) => r.revenueEarned > 0)
+    .map((r) => ({
+      id: r.clientId,
+      name: r.name,
+      revenueUsd: r.revenueEarned,
+      placements: r.placements,
+    }))
+    .sort((a, b) => b.revenueUsd - a.revenueUsd);
+  const totalPlacements = leaderboard.reduce((s, r) => s + r.placements, 0);
   const byClientTotalUsd = byClientAll.reduce((s, r) => s + r.revenueUsd, 0);
   const byClientTop = byClientAll.slice(0, 6);
   const byClientOthers = byClientAll.slice(6);
@@ -295,27 +140,15 @@ export async function RevenueCards({
   const byClientMaxUsd = byClientTop[0]?.revenueUsd ?? 0;
 
   // Average deal size: one row per placement/deal, sorted largest to smallest.
-  const dealSize = buildDealSize(revenueInvoices, uninvoicedPlacementsPeriod);
+  const dealSize = buildDealSize(periodDeals);
 
   // Trend card: revenue per month inside the current calendar quarter.
   const quarterMonths = [qStartMonth, qStartMonth + 1, qStartMonth + 2];
   const monthlyRevenue = new Map<number, number>();
   quarterMonths.forEach((m) => monthlyRevenue.set(m, 0));
-  for (const inv of revenueInvoices) {
-    const refDate = inv.paidAt ?? inv.sentAt;
-    if (!refDate) continue;
-    if (refDate.getFullYear() !== year) continue;
-    const m = refDate.getMonth();
-    if (m < qStartMonth || m >= qStartMonth + 3) continue;
-    monthlyRevenue.set(m, (monthlyRevenue.get(m) ?? 0) + decimalToNumber(inv.feeAmount));
-  }
-  for (const p of uninvoicedPlacementsPeriod) {
-    const refDate = p.placedAt;
-    if (!refDate) continue;
-    if (refDate.getFullYear() !== year) continue;
-    const m = refDate.getMonth();
-    if (m < qStartMonth || m >= qStartMonth + 3) continue;
-    monthlyRevenue.set(m, (monthlyRevenue.get(m) ?? 0) + (p.feeTotal ?? 0));
+  for (const d of quarterDeals) {
+    const m = new Date(billingDayMarker(d.placedAt)).getUTCMonth();
+    monthlyRevenue.set(m, (monthlyRevenue.get(m) ?? 0) + (d.amount ?? 0));
   }
   const quarterRevenueUsd = quarterMonths.reduce(
     (s, m) => s + (monthlyRevenue.get(m) ?? 0),
@@ -345,16 +178,9 @@ export async function RevenueCards({
   // events as the monthly bars, bucketed by day instead of month.
   const dailyUsd = new Array<number>(daysInQuarter).fill(0);
   const dayOf = (d: Date) => Math.floor((d.getTime() - qStart.getTime()) / dayMs);
-  for (const inv of revenueInvoices) {
-    const refDate = inv.paidAt ?? inv.sentAt;
-    if (!refDate) continue;
-    const i = dayOf(refDate);
-    if (i >= 0 && i < daysInQuarter) dailyUsd[i] += decimalToNumber(inv.feeAmount);
-  }
-  for (const p of uninvoicedPlacementsPeriod) {
-    if (!p.placedAt) continue;
-    const i = dayOf(p.placedAt);
-    if (i >= 0 && i < daysInQuarter) dailyUsd[i] += p.feeTotal ?? 0;
+  for (const d of quarterDeals) {
+    const i = Math.min(daysInQuarter - 1, Math.max(0, dayOf(new Date(billingDayMarker(d.placedAt)))));
+    dailyUsd[i] += d.amount ?? 0;
   }
   const cumulative: number[] = [];
   let running = 0;
@@ -383,7 +209,7 @@ export async function RevenueCards({
           othersUsd={byClientOthersUsd}
           totalUsd={byClientTotalUsd}
           maxUsd={byClientMaxUsd}
-          totalPlacementsYtd={totalPlacementsYtd}
+          totalPlacements={totalPlacements}
         />
         <AverageDealSizeCard
           rows={dealSize.top}
@@ -398,6 +224,7 @@ export async function RevenueCards({
           monthlyRevenue={monthlyRevenue}
           maxMonthUsd={maxMonthUsd}
           quarterRevenueUsd={quarterRevenueUsd}
+          goalUsd={quarterGoalUsd}
           forecastQuarterUsd={forecastQuarterUsd}
           daysInQuarter={daysInQuarter}
           daysElapsedInQuarter={daysElapsedInQuarter}
@@ -415,22 +242,22 @@ function ByClientCard({
   othersUsd,
   totalUsd,
   maxUsd,
-  totalPlacementsYtd,
+  totalPlacements,
 }: {
   rows: ClientRow[];
   othersCount: number;
   othersUsd: number;
   totalUsd: number;
   maxUsd: number;
-  totalPlacementsYtd: number;
+  totalPlacements: number;
 }) {
-  const subline = `Top earners · ${totalPlacementsYtd} placement${
-    totalPlacementsYtd === 1 ? "" : "s"
-  } YTD`;
+  const subline = `Placed revenue · ${totalPlacements} placement${
+    totalPlacements === 1 ? "" : "s"
+  }`;
   if (rows.length === 0) {
     return (
       <Panel title="By client" subline={subline}>
-        <EmptyBlock>No billed revenue logged this year yet.</EmptyBlock>
+        <EmptyBlock>No placements with a fee in this period yet.</EmptyBlock>
       </Panel>
     );
   }
@@ -703,6 +530,7 @@ function TrendCard({
   monthlyRevenue,
   maxMonthUsd,
   quarterRevenueUsd,
+  goalUsd,
   forecastQuarterUsd,
   daysInQuarter,
   daysElapsedInQuarter,
@@ -715,15 +543,17 @@ function TrendCard({
   monthlyRevenue: Map<number, number>;
   maxMonthUsd: number;
   quarterRevenueUsd: number;
+  // Null when no goal is set for this quarter.
+  goalUsd: number | null;
   forecastQuarterUsd: number;
   daysInQuarter: number;
   daysElapsedInQuarter: number;
   cumulative: number[];
   monthTicks: Array<{ day: number; label: string }>;
 }) {
-  const progressLabel = `${formatUsd(quarterRevenueUsd)} / ${formatUsd(
-    QUARTERLY_REVENUE_GOAL_USD,
-  )}`;
+  const progressLabel = goalUsd
+    ? `${formatUsd(quarterRevenueUsd)} / ${formatUsd(goalUsd)}`
+    : formatUsd(quarterRevenueUsd);
   const forecastLabel = `${formatUsd(forecastQuarterUsd)} forecast ${quarterLabel} close`;
 
   return (
@@ -734,7 +564,9 @@ function TrendCard({
             Trend · {quarterLabel}
           </p>
           <p className="mt-0.5 text-xs text-court-fg-muted">
-            Monthly close-out vs {formatUsd(QUARTERLY_REVENUE_GOAL_USD)} quarterly goal
+            {goalUsd
+              ? `Placed by month vs ${formatUsd(goalUsd)} quarterly goal`
+              : "Placed by month. No quarterly goal set."}
           </p>
         </div>
         <div className="shrink-0 text-right text-xs font-semibold tabular-nums text-court-fg">
@@ -792,9 +624,11 @@ function TrendCard({
                         style={{ height: `${heightPct}%`, minHeight: 3 }}
                       />
                       {/* This month's share of the quarterly goal. */}
-                      <div className="absolute inset-0 flex items-center justify-center text-[11px] font-bold tabular-nums text-court-fg">
-                        {Math.round((usd / QUARTERLY_REVENUE_GOAL_USD) * 100)}%
-                      </div>
+                      {goalUsd ? (
+                        <div className="absolute inset-0 flex items-center justify-center text-[11px] font-bold tabular-nums text-court-fg">
+                          {Math.round((usd / goalUsd) * 100)}%
+                        </div>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -812,15 +646,17 @@ function TrendCard({
 
       <p className="mt-3 text-xs text-court-fg-muted">{forecastLabel}</p>
 
-      <RevenuePaceChart
-        quarterLabel={quarterLabel}
-        daysInQuarter={daysInQuarter}
-        daysElapsed={daysElapsedInQuarter}
-        cumulative={cumulative.length > 0 ? cumulative : [0]}
-        goalUsd={QUARTERLY_REVENUE_GOAL_USD}
-        forecastUsd={forecastQuarterUsd}
-        monthTicks={monthTicks}
-      />
+      {goalUsd ? (
+        <RevenuePaceChart
+          quarterLabel={quarterLabel}
+          daysInQuarter={daysInQuarter}
+          daysElapsed={daysElapsedInQuarter}
+          cumulative={cumulative.length > 0 ? cumulative : [0]}
+          goalUsd={goalUsd}
+          forecastUsd={forecastQuarterUsd}
+          monthTicks={monthTicks}
+        />
+      ) : null}
     </div>
   );
 }

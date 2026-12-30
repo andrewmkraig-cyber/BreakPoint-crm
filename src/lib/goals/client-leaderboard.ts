@@ -1,10 +1,10 @@
 // Per-client revenue leaderboard.
 //
-// WHY IT CANNOT DISAGREE WITH THE GOAL METERS. Every filter below is
+// WHY IT CANNOT DISAGREE WITH THE GOAL METERS. The placement filters are
 // IMPORTED from src/lib/goals/metrics.ts - the same objects resolveRevenue
-// and resolvePlacements filter through. There is one definition of "which
-// invoices count as billed", one of "which count as collected", and one of
-// "which placements count", and none of them is restated here. Sum this
+// and resolvePlacements filter through - and billed and collected are the
+// same getRevenueEvents rows resolveRevenue sums, grouped by client. None of
+// the rules is restated here. Sum this
 // module's rows and you get the org-wide resolver figure back, because both
 // sides asked the same question.
 //
@@ -13,7 +13,7 @@
 // once per client would not make the numbers any more consistent than
 // sharing its filter does. The exclusions - cancelled and rejected
 // placements out, VOID invoices out, retained placements out of earned -
-// all arrive through the imported builders.
+// all arrive through those imports.
 import { getEasternDayStart } from "@/lib/week";
 import {
   CLIENT_SLUG_SELECT,
@@ -21,10 +21,13 @@ import {
   extractFeePctFromCustomFields,
 } from "@/lib/client-identity";
 import { isActiveJobLifecycle } from "@/lib/job-lifecycle";
+import {
+  billingDayMarker,
+  getRevenueEvents,
+  type BillingEventWithPlacement,
+} from "@/lib/billing-events";
 import { prisma } from "@/lib/prisma";
 import {
-  billedInvoiceWhere,
-  collectedInvoiceWhere,
   earnedPlacementWhere,
   etWindow,
   placementCountWhere,
@@ -76,6 +79,16 @@ function num(v: unknown): number {
   return Number(v);
 }
 
+function dollarsByClient(events: BillingEventWithPlacement[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const e of events) {
+    const clientId = e.placement.client?.id;
+    if (!clientId) continue;
+    out.set(clientId, (out.get(clientId) ?? 0) + e.amountCents / 100);
+  }
+  return out;
+}
+
 export async function getClientLeaderboard(
   input: ClientLeaderboardInput,
 ): Promise<ClientLeaderboardRow[]> {
@@ -95,8 +108,7 @@ export async function getClientLeaderboard(
     placementGroups,
     earnedGroups,
     retainedGroups,
-    billedGroups,
-    collectedGroups,
+    revenueEvents,
     jobs,
   ] = await Promise.all([
       prisma.client.findMany({
@@ -137,16 +149,14 @@ export async function getClientLeaderboard(
         where: retainedEarnedWhere(organizationId, start, endExclusive, null),
         _sum: { totalAmount: true },
       }),
-      prisma.invoice.groupBy({
-        by: ["clientId"],
-        where: billedInvoiceWhere(organizationId, start, endExclusive, ownerUserId),
-        _sum: { feeAmount: true },
-      }),
-      prisma.invoice.groupBy({
-        by: ["clientId"],
-        where: collectedInvoiceWhere(organizationId, start, endExclusive, ownerUserId),
-        _sum: { feeAmount: true },
-      }),
+      // Billed and collected, from the same rows the headline totals sum.
+      getRevenueEvents(
+        organizationId,
+        allTime ? ALL_TIME_START : input.rangeStart,
+        allTime ? new Date(billingDayMarker(new Date())) : input.rangeEnd,
+        prisma,
+        ownerUserId,
+      ),
       // Jobs are few (~50 live), so one fetch and a JS reduce beats two
       // groupBys - and `activeJobs` needs resolveJobLifecycle, which is a
       // function, not something a groupBy can express.
@@ -192,17 +202,8 @@ export async function getClientLeaderboard(
     earned.set(g.clientId, (earned.get(g.clientId) ?? 0) + num(g._sum.totalAmount));
   }
 
-  const billed = new Map<string, number>();
-  for (const g of billedGroups) {
-    if (!g.clientId) continue;
-    billed.set(g.clientId, num(g._sum.feeAmount));
-  }
-
-  const collected = new Map<string, number>();
-  for (const g of collectedGroups) {
-    if (!g.clientId) continue;
-    collected.set(g.clientId, num(g._sum.feeAmount));
-  }
+  const billed = dollarsByClient(revenueEvents.billed);
+  const collected = dollarsByClient(revenueEvents.collected);
 
   const opened = new Map<string, number>();
   const active = new Map<string, number>();

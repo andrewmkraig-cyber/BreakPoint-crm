@@ -7,7 +7,7 @@ import { formatMoneyShort } from "@/lib/placements-map-geo";
 // with the forecast close dashed on past today. Plain SVG, Court tokens.
 //
 // Series (dataviz emphasis form: one hue for the subject, gray for context):
-//   Actual   - solid brand line, cumulative billed revenue by day
+//   Actual   - solid brand line, cumulative placed revenue by day
 //   Forecast - dashed brand line from today to the projected close
 //   Goal     - dashed muted line, $0 at day 1 to the goal on the last day
 // One y axis (dollars), x is the quarter's days with month ticks. A

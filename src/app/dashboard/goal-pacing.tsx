@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { prisma } from "@/lib/prisma";
 import { resolveRevenue } from "@/lib/goals/metrics";
+import { getRevenueTarget } from "@/lib/goals/revenue-target";
 
 const USD_NO_CENTS = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -12,21 +13,6 @@ const USD_NO_CENTS = new Intl.NumberFormat("en-US", {
 function formatUsd(n: number): string {
   return USD_NO_CENTS.format(Math.round(n));
 }
-
-// LEGACY HARDCODED TARGETS - no longer used by this card.
-//
-// The Goal Pacing card now reads its targets from the Goal table (Ace 99.0)
-// so there is one place a revenue target is set. These constants remain
-// ONLY because two other surfaces still import them:
-//   - src/app/dashboard/billing-tower-actions.ts (Billing Tower goal)
-//   - src/components/finances/revenue-cards.tsx  (TrendCard subtitle)
-// Both were deliberately left unchanged in Ace 99.0 so no other dashboard
-// surface moved in that pass; pointing them at the Goal table is an open
-// follow-up in ACE_ROADMAP.md. Until then they can disagree with this card -
-// the annual constant reads 300k while the live 2026 ANNUAL goal is 500k.
-// Do NOT add new consumers.
-export const QUARTERLY_REVENUE_GOAL_USD = 125_000;
-export const ANNUAL_REVENUE_GOAL_USD = 300_000;
 
 // A pacing block with no matching goal row renders the "no goal set"
 // state instead of falling back to a number nobody chose.
@@ -73,16 +59,8 @@ export type GoalPacingCardData = {
 // day-of-quarter and day-of-year are computed from explicit ET parts so
 // the counter ticks at midnight ET, not 8pm.
 //
-// Revenue source (Ace fix 2026-05-26): BILLED revenue, not collected.
-// Sums billing events for placements in (pending_start, hired), bucketed
-// by event scheduledAt — invoice rows by dueDate, custom-terms
-// installments by start+instNDays, and feeTotal-only placements by
-// expectedStartDate/placedAt. This is what fixes custom-terms placements
-// without Invoice rows yet (Ethan): inst1 lands in Q2, inst2 lands in
-// Q3, instead of his whole feeTotal (null) reading $0 for both quarters.
-// Per-quarter pacing now tracks the recruiter's intent ("I billed
-// $3,750 worth of Ethan in Q2") not just whatever Placement.feeTotal
-// happens to be on the row.
+// Revenue is PLACED - deals closed in the window - the same figure the
+// Clubhouse goal and the Goals tab pace on.
 export async function getGoalPacingData(
   organizationId: string,
   now: Date = new Date(),
@@ -174,46 +152,17 @@ export async function getGoalPacingData(
 
   const fmtPctInt = (n: number) => `${Math.round(n)}%`;
 
-  // TARGETS COME FROM THE GOAL TABLE (Ace 99.0), not from a constant.
-  // Matched marker-against-marker: Goal.periodStart / periodEnd are UTC
-  // calendar-date markers, so they are compared against the quarter's and
-  // year's own markers rather than against the local-time instants above.
-  // (Comparing a marker to an instant is what put Q3 inside the Q2 goal on
-  // a non-UTC clock earlier in this arc.)
-  const qStartMarker = new Date(Date.UTC(year, qIndex * 3, 1));
-  const yStartMarker = new Date(Date.UTC(etYear, 0, 1));
-  const revenueGoals = await prisma.goal.findMany({
-    where: {
+  // Targets come from the Goal table, matched marker-against-marker.
+  const [quarterTargetUsd, annualTargetUsd] = await Promise.all([
+    getRevenueTarget(
       organizationId,
-      metric: "REVENUE",
-      status: "ACTIVE",
-      period: { in: ["QUARTERLY", "ANNUAL"] },
-    },
-    select: { period: true, targetValue: true, periodStart: true, periodEnd: true },
-  });
-  const goalTargetFor = (
-    period: "QUARTERLY" | "ANNUAL",
-    marker: Date,
-  ): number | null => {
-    const hit = revenueGoals.find(
-      (g) =>
-        g.period === period &&
-        g.periodStart != null &&
-        g.periodEnd != null &&
-        marker >= g.periodStart &&
-        marker <= g.periodEnd,
-    );
-    return hit ? Number(hit.targetValue) : null;
-  };
-  const quarterTargetUsd = goalTargetFor("QUARTERLY", qStartMarker);
-  const annualTargetUsd = goalTargetFor("ANNUAL", yStartMarker);
+      "QUARTERLY",
+      new Date(Date.UTC(year, qIndex * 3, 1)),
+    ),
+    getRevenueTarget(organizationId, "ANNUAL", new Date(Date.UTC(etYear, 0, 1))),
+  ]);
 
   const quarterLabelForEyebrow = `Q${qIndex + 1} ${year}`;
-  if (quarterTargetUsd == null || annualTargetUsd == null) {
-    // Fall through to the per-block no-goal states below rather than
-    // inventing a number. Handled after both are computed.
-  }
-
   const qPctToGoal = quarterTargetUsd ? (quarterRevenueUsd / quarterTargetUsd) * 100 : 0;
   const qToGoUsd = Math.max(0, (quarterTargetUsd ?? 0) - quarterRevenueUsd);
   const qPacingPts = qPctToGoal - etPctOfQuarter;
@@ -347,7 +296,7 @@ function PacingBlock({
         {revenueFormatted}
       </p>
       <p className="mt-1 text-xs text-court-fg-muted">
-        of {goalFormatted} · {pctToGoalLabel} to goal
+        placed of {goalFormatted} · {pctToGoalLabel} to goal
       </p>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-court-surface-subtle">
         <div

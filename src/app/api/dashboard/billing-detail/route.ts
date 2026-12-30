@@ -3,11 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
 import { prisma } from "@/lib/prisma";
 import {
-  getBillingEventsForRange,
+  getRevenueEvents,
+  sumEventCents,
   type BillingEventStatus,
   type BillingEventWithPlacement,
 } from "@/lib/billing-events";
-import { resolveTimeRange, timeRange } from "@/lib/time-range";
+import { goalsPeriod } from "@/app/dashboard/goals-period";
+import { listPlacedDeals, type PlacedDeal } from "@/lib/goals/metrics";
+import { resolveTimeRange } from "@/lib/time-range";
 // Same formatter the Billing Tower tiles use, so a row, this popup's
 // total and the number that opened it are the same string of digits.
 import { formatUsdExactFromCents } from "@/lib/money";
@@ -18,23 +21,23 @@ export const dynamic = "force-dynamic";
 // /api/dashboard/kpi-detail, which does the same job for the six activity
 // tiles above the tower.
 //
-// Given a kind + time range, returns the individual billing events that
-// roll up into the tower's Revenue, Collected and Outstanding numbers. Both kinds read
-// getBillingEventsForRange, the SAME helper getBillingSummaryForRange totals,
-// so the row list always reconciles to the number that opened it:
+// Given a kind + time range, returns the individual lines behind one of the
+// tower's numbers. Every kind reads the SAME function the tile totals, so the
+// list always adds up to the number that opened it:
 //
-//   revenue     — every event in the window (paid + unpaid)
-//   collected   - the status === "paid" subset of the same list
-//   outstanding — the status !== "paid" subset of the same list
+//   placed      - deals closed in the window (listPlacedDeals)
+//   billed      - everything booked in the window (getRevenueEvents.billed)
+//   collected   - cash that arrived in it (getRevenueEvents.collected)
+//   outstanding - the unpaid lines of billed
 //
 // Query params:
-//   kind  = revenue | collected | outstanding
+//   kind  = placed | billed | collected | outstanding
 //   range = encoded TimeRangeSelection, e.g. "quarter.0" / "year.0"
 //           (defaults to the current quarter, the tower's default window)
 //
 // Every read is org-scoped via getCurrentOrg() (Rule 8).
 
-const KINDS = ["revenue", "collected", "outstanding"] as const;
+const KINDS = ["placed", "billed", "collected", "outstanding"] as const;
 type Kind = (typeof KINDS)[number];
 
 export type BillingDetailRow = {
@@ -122,28 +125,49 @@ export async function GET(req: NextRequest) {
   const kind = kindParam as Kind;
 
   const org = await getCurrentOrg();
-  const now = new Date();
   // Same period math the tower uses; default to the current quarter (the
   // tower's default window) when no/invalid range is supplied.
   const selection = resolveTimeRange(rangeParam, { grain: "QUARTER", offset: 0 });
-  const { start, endExclusive, label } = timeRange(selection, now);
+  const { rangeStart, rangeEnd, label } = goalsPeriod(selection);
 
-  const events = await getBillingEventsForRange(org.id, start, endExclusive, prisma);
-  // Collected and Outstanding are the paid and unpaid subsets of Revenue -
-  // the exact same split getBillingSummaryForRange applies to the tiles.
+  if (kind === "placed") {
+    const deals = await listPlacedDeals(org.id, rangeStart, rangeEnd, null);
+    const totalCents = Math.round(
+      deals.reduce((s, d) => s + (d.amount ?? 0), 0) * 100,
+    );
+    // Free replacements and deals with no fee yet are listed, so the count
+    // matches the tile, but left out of the average.
+    const withFee = deals.filter((d) => (d.amount ?? 0) > 0).length;
+    const body: BillingDetailResponse = {
+      rows: deals.map(toPlacedRow),
+      count: deals.length,
+      totalLabel: formatUsdExactFromCents(totalCents),
+      dealCount: deals.length,
+      averageDealLabel:
+        withFee > 0 ? formatUsdExactFromCents(Math.round(totalCents / withFee)) : null,
+      periodLabel: label,
+    };
+    return NextResponse.json(body);
+  }
+
+  const events = await getRevenueEvents(org.id, rangeStart, rangeEnd, prisma);
   const scoped =
     kind === "collected"
-      ? events.filter((e) => e.status === "paid")
+      ? events.collected
       : kind === "outstanding"
-        ? events.filter((e) => e.status !== "paid")
-        : events;
+        ? events.billed.filter((e) => e.status !== "paid")
+        : events.billed;
+  // The date that put the row in this period: the day it was paid for
+  // Collected, the day it booked for the rest.
+  const dateOf = (e: BillingEventWithPlacement) =>
+    kind === "collected" ? e.paidAt ?? e.scheduledAt : e.bookedAt;
 
-  // Earliest start first, the order the deals happened in the period.
+  // Earliest first, the order things happened in the period.
   const sorted = [...scoped].sort(
-    (a, b) => a.bookedAt.getTime() - b.bookedAt.getTime(),
+    (a, b) => dateOf(a).getTime() - dateOf(b).getTime(),
   );
 
-  const totalCents = sorted.reduce((s, e) => s + e.amountCents, 0);
+  const totalCents = sumEventCents(sorted);
   // Average per deal, not per line: installments and split fees would
   // otherwise drag the average down below what a placement actually bills.
   // A refund line is not a deal either: it lowers the total (so the
@@ -153,7 +177,7 @@ export async function GET(req: NextRequest) {
   ).size;
 
   const body: BillingDetailResponse = {
-    rows: sorted.map(toRow),
+    rows: sorted.map((e, i) => toRow(e, i, dateOf(e))),
     count: sorted.length,
     totalLabel: formatUsdExactFromCents(totalCents),
     dealCount,
@@ -164,7 +188,22 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(body);
 }
 
-function toRow(e: BillingEventWithPlacement, i: number): BillingDetailRow {
+function toPlacedRow(d: PlacedDeal): BillingDetailRow {
+  return {
+    key: d.id,
+    title: d.candidateName || d.clientName || "Unknown candidate",
+    subtitle: [d.candidateName ? d.clientName : null, d.role]
+      .filter((s): s is string => Boolean(s))
+      .join(" - "),
+    amountLabel: d.amount == null ? "No fee" : formatUsdExactFromCents(Math.round(d.amount * 100)),
+    dateLabel: shortDate(d.placedAt),
+    statusLabel: "Placed",
+    paid: false,
+    href: d.candidateId ? `/candidates/${d.candidateId}` : null,
+  };
+}
+
+function toRow(e: BillingEventWithPlacement, i: number, date: Date): BillingDetailRow {
   const p = e.placement;
   const refund = e.source === "refund";
   const subtitle = [p.client?.name?.trim(), p.job?.title?.trim()]
@@ -181,11 +220,7 @@ function toRow(e: BillingEventWithPlacement, i: number): BillingDetailRow {
       : candLabel(p.candidate, p.candidateRfId),
     subtitle,
     amountLabel: formatUsdExactFromCents(e.amountCents),
-    // Always bookedAt (the placement's start date) - that is the field the
-    // tower windows on, so this is the date that actually put the row in
-    // the period being viewed. Payment state is carried separately by
-    // statusLabel.
-    dateLabel: shortDate(e.bookedAt),
+    dateLabel: shortDate(date),
     statusLabel: refund ? "Refunded" : STATUS_LABEL[e.status],
     paid: e.status === "paid",
     href: p.candidate ? `/candidates/${p.candidate.id}` : null,

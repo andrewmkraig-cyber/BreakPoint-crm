@@ -7,24 +7,10 @@
 //
 //   npx tsx tests/unit/billing-tower-start-date.test.ts
 import assert from "node:assert/strict";
-import Module from "node:module";
 import { Prisma } from "@prisma/client";
 
-// billing-events.ts opens with `import "server-only"`, a Next.js guard that
-// throws outside the server bundle. Resolve it to an empty module for this
-// pure test, the same way Next's own test setups stub it.
-type ResolveFn = (request: string, ...rest: unknown[]) => string;
-const moduleWithResolver = Module as unknown as { _resolveFilename: ResolveFn };
-const originalResolve = moduleWithResolver._resolveFilename;
-moduleWithResolver._resolveFilename = function (request: string, ...rest: unknown[]) {
-  // Any real file that exports nothing useful will do; this test file
-  // itself is already loaded, so pointing at it yields an empty module.
-  if (request === "server-only") return __filename;
-  return originalResolve.call(this, request, ...rest);
-};
+import * as billing from "../../src/lib/billing-events";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const billing = require("../../src/lib/billing-events") as typeof import("../../src/lib/billing-events");
 const { expandPlacementBillingEvents, expandRetainedInvoiceEvents } = billing;
 type PlacementForBilling = import("../../src/lib/billing-events").PlacementForBilling;
 
@@ -317,6 +303,35 @@ assert.equal(
   assert.equal(summary.collectedCount, 1);
   assert.equal(summary.outstandingCents, 1425000);
   assert.equal(summary.outstandingCount, 1);
+}
+
+// --- windowRevenueEvents: Billed goes by start, Collected by payment day ---
+{
+  const { windowRevenueEvents, sumEventCents, billingDayMarker } = billing;
+  const base = { placementId: "x", retainedSearchId: null, invoiceId: null };
+  const q3 = [d("2026-07-01T00:00:00Z"), d("2026-09-30T00:00:00Z")] as const;
+  const q4 = [d("2026-10-01T00:00:00Z"), d("2026-12-31T00:00:00Z")] as const;
+  const events = [
+    // Louise: started September 14, paid in October. Q3 billed, Q4 collected.
+    { ...base, amountCents: 3262500, status: "paid" as const, source: "invoice" as const,
+      scheduledAt: d("2026-10-14T00:00:00Z"), bookedAt: d("2026-09-14T00:00:00Z"), paidAt: d("2026-10-12T15:00:00Z") },
+    // Tyler's refund, both on the day the money went back.
+    { ...base, amountCents: -500000, status: "paid" as const, source: "refund" as const,
+      scheduledAt: d("2026-09-29T00:00:00Z"), bookedAt: d("2026-09-29T00:00:00Z"), paidAt: d("2026-09-29T00:00:00Z") },
+    // Starts on the first day of Q4 (date-only) and is not paid.
+    { ...base, amountCents: 600000, status: "sent" as const, source: "invoice" as const,
+      scheduledAt: d("2026-10-31T00:00:00Z"), bookedAt: d("2026-10-01T00:00:00Z"), paidAt: null },
+    // Paid at 8pm Eastern on September 30, which is already October in UTC.
+    { ...base, amountCents: 100000, status: "paid" as const, source: "invoice" as const,
+      scheduledAt: d("2026-09-10T00:00:00Z"), bookedAt: d("2026-08-31T00:00:00Z"), paidAt: d("2026-10-01T00:30:00Z") },
+  ];
+  const inQ3 = windowRevenueEvents(events, ...q3);
+  const inQ4 = windowRevenueEvents(events, ...q4);
+  assert.equal(sumEventCents(inQ3.billed), 3262500 - 500000 + 100000);
+  assert.equal(sumEventCents(inQ3.collected), -500000 + 100000);
+  assert.equal(sumEventCents(inQ4.billed), 600000);
+  assert.equal(sumEventCents(inQ4.collected), 3262500);
+  assert.equal(new Date(billingDayMarker(d("2026-10-01T00:30:00Z"))).toISOString().slice(0, 10), "2026-09-30");
 }
 
 console.log("billing-tower-start-date: all assertions passed");

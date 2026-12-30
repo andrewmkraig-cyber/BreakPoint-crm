@@ -22,6 +22,7 @@
 // through is a no-op, so the helper is safe to apply more than once.
 import { GoalMetric, GoalPeriod } from "@prisma/client";
 
+import { getRevenueEvents, sumEventCents } from "@/lib/billing-events";
 import { prisma } from "@/lib/prisma";
 import {
   etDayFractionElapsed,
@@ -50,16 +51,11 @@ export type { MetricWindow };
 // (it names only offer / pending_start / hired; the real union has ten
 // values).
 const DEAD_PLACEMENT_STAGES = ["cancelled", "rejected"] as const;
-const CANCELLED_PLACEMENT_STAGE = "cancelled";
 
 // Interview.status is a loose String: scheduled | completed | cancelled |
 // rescheduled. Only cancelled is excluded - a completed interview still
 // happened, and a rescheduled row still represents a real interview.
 const CANCELLED_INTERVIEW_STATUS = "cancelled";
-
-// Invoice statuses that count as billed. VOID is excluded from billed AND
-// collected; a voided invoice is money that was never earned.
-const BILLED_INVOICE_STATUSES = ["SENT", "PAID"] as const;
 
 function toNumber(v: unknown): number {
   if (v == null) return 0;
@@ -110,24 +106,26 @@ export function ownershipFieldFor(metric: GoalMetric): string | null {
 // REVENUE
 // ---------------------------------------------------------------------
 
-// Three tiers of the same money, widest to narrowest. In normal operation
-// earned >= billed >= collected: work is done, then invoiced, then paid.
+// The three measures of revenue. On screen they are always called Placed,
+// Billed and Collected, and every screen gets them from resolveRevenue.
+// They answer different questions and are dated by different days, so within
+// one quarter any of them can be the largest.
 export type RevenueResult = {
-  // Work the desk has closed in the window, whether or not an invoice
-  // exists yet - the widest tier. Two sources, which cannot overlap:
-  // Placement.feeTotal for placements PLACED in the window (retained
-  // placements excluded), plus RetainedSearch.totalAmount for engagements
-  // BOOKED in the window. See retainedEarnedWhere.
+  // PLACED on screen. Deals the desk closed in the window, whether or not an
+  // invoice exists yet, and the figure every goal is paced against. Two
+  // sources, which cannot overlap: Placement.feeTotal for placements PLACED
+  // in the window (retained placements excluded), plus
+  // RetainedSearch.totalAmount for engagements BOOKED in the window. See
+  // retainedEarnedWhere.
   readonly earned: number;
-  // Invoice.feeAmount for SENT + PAID invoices, dated by sentAt.
+  // Fees whose candidate started (or whose installment fell due) in the
+  // window, paid or not, less refunds. See getRevenueEvents.
   readonly billed: number;
-  // Invoice.feeAmount for PAID invoices only, dated by paidAt.
+  // Cash that arrived in the window, less refunds. See getRevenueEvents.
   readonly collected: number;
-  // True when billed came out ABOVE earned, which should not happen. NOT
-  // clamped: an invoice with no live placement behind it is a real data
-  // problem (a placement cancelled after invoicing, or an invoice attached
-  // to the wrong row), and silently flooring it to `earned` would hide it.
-  // Callers should surface the two numbers and this flag.
+  // True when billed came out ABOVE earned. Normal in a quarter where
+  // earlier deals start, so it is not shown as a problem anywhere; the
+  // scripts that reconcile a single deal still use it.
   readonly billedExceedsEarned: boolean;
 };
 
@@ -152,58 +150,9 @@ export function buildRevenueResult(
 //      through these exact objects instead of restating the rules. That is
 //      what makes it impossible for the leaderboard to disagree with the
 //      goal meters: there is one definition of "which placements count"
-//      and one of "which invoices count", and both live here.
+//      and it lives here. Billed and collected money has its own single
+//      source, getRevenueEvents in src/lib/billing-events.ts.
 //
-// A retained invoice carries no placementId, so the cancelled-placement
-// exclusion is written as "no placement, OR a placement that is not
-// cancelled" rather than a relation filter that would drop it.
-function notOnCancelledPlacement() {
-  return {
-    OR: [
-      { placementId: null },
-      { placement: { stage: { not: CANCELLED_PLACEMENT_STAGE } } },
-    ],
-  };
-}
-
-// Invoices that count as BILLED in the window: SENT or PAID, dated by
-// sentAt. VOID never counts.
-export function billedInvoiceWhere(
-  organizationId: string,
-  start: Date,
-  endExclusive: Date,
-  ownerUserId: string | null,
-) {
-  return {
-    organizationId,
-    status: { in: [...BILLED_INVOICE_STATUSES] },
-    sentAt: { gte: start, lt: endExclusive },
-    AND: [
-      notOnCancelledPlacement(),
-      ...(ownerUserId ? [{ client: { ownerId: ownerUserId } }] : []),
-    ],
-  };
-}
-
-// Invoices that count as COLLECTED in the window: PAID only, dated by
-// paidAt. An invoice sent in Q1 and paid in Q2 is Q1 billed, Q2 collected.
-export function collectedInvoiceWhere(
-  organizationId: string,
-  start: Date,
-  endExclusive: Date,
-  ownerUserId: string | null,
-) {
-  return {
-    organizationId,
-    status: "PAID" as const,
-    paidAt: { gte: start, lt: endExclusive },
-    AND: [
-      notOnCancelledPlacement(),
-      ...(ownerUserId ? [{ client: { ownerId: ownerUserId } }] : []),
-    ],
-  };
-}
-
 // Placements that COUNT as placements in the window. Note this does NOT
 // exclude retained placements: a retained fill is a real placement, it just
 // contributes no dollars (Ace 97.0 keeps every non-dollar metric - count,
@@ -310,16 +259,12 @@ export function earnedPlacementWhere(
   };
 }
 
-// All three figures in one call so they can never be resolved from
-// differently-filtered queries and disagree.
+// All three figures in one call, so no screen can assemble its own version.
 //
-// Each tier is dated by a DIFFERENT column on purpose: a placement made in
-// Q1, invoiced in Q1 and paid in Q2 is Q1 earned, Q1 billed, Q2 collected.
-// VOID is excluded from billed and collected, and so is any invoice
-// hanging off a cancelled placement. Retained invoices carry no
-// placementId at all, so that exclusion is written as "no placement, OR a
-// placement that is not cancelled" rather than a relation filter that
-// would silently drop them.
+// Each is dated by a DIFFERENT day on purpose: a deal placed in Q1 that
+// starts in Q2 and pays in Q3 is Q1 placed, Q2 billed, Q3 collected.
+// Billed and collected come from getRevenueEvents, the same rows the
+// Clubhouse drill-downs list.
 //
 // EARNED reads Placement.feeTotal - the SAME column createInvoiceForPlacement
 // copies into Invoice.feeAmount (src/lib/invoices.ts: `feeAmount =
@@ -337,12 +282,6 @@ export function earnedPlacementWhere(
 // non-null retainedSearchId, matching what the rest of the app already
 // does. Zero live placements carry one today; the guard is in place so the
 // first one cannot silently inflate the number.
-//
-// NOTE the asymmetry this leaves: retained money reaches `billed` and
-// `collected` through its invoice, but reaches `earned` through nothing at
-// all, so an OPEN retained engagement reads as billed-with-no-earned. See
-// resolveRevenue's caller notes - adding it would mean summing
-// RetainedSearch.totalAmount, which is a separate change.
 export async function resolveRevenue(
   organizationId: string,
   rangeStart: Date,
@@ -353,7 +292,7 @@ export async function resolveRevenue(
 
   const ownedClientIds = await ownedClientIdsFor(organizationId, ownerUserId);
 
-  const [earnedAgg, retainedAgg, billedAgg, collectedAgg] = await Promise.all([
+  const [earnedAgg, retainedAgg, events] = await Promise.all([
     prisma.placement.aggregate({
       _sum: { feeTotal: true },
       where: earnedPlacementWhere(organizationId, start, endExclusive, ownerUserId),
@@ -364,14 +303,7 @@ export async function resolveRevenue(
       _sum: { totalAmount: true },
       where: retainedEarnedWhere(organizationId, start, endExclusive, ownedClientIds),
     }),
-    prisma.invoice.aggregate({
-      _sum: { feeAmount: true },
-      where: billedInvoiceWhere(organizationId, start, endExclusive, ownerUserId),
-    }),
-    prisma.invoice.aggregate({
-      _sum: { feeAmount: true },
-      where: collectedInvoiceWhere(organizationId, start, endExclusive, ownerUserId),
-    }),
+    getRevenueEvents(organizationId, rangeStart, rangeEnd, prisma, ownerUserId),
   ]);
 
   return buildRevenueResult(
@@ -379,74 +311,102 @@ export async function resolveRevenue(
     // earnedPlacementWhere excludes every placement with a
     // retainedSearchId, so each retainer is counted exactly once.
     toNumber(earnedAgg._sum.feeTotal) + toNumber(retainedAgg._sum.totalAmount),
-    toNumber(billedAgg._sum.feeAmount),
-    toNumber(collectedAgg._sum.feeAmount),
+    sumEventCents(events.billed) / 100,
+    sumEventCents(events.collected) / 100,
   );
 }
 
-// The individual billed invoices behind `resolveRevenue(...).billed`, for
-// callers that need to bucket the money over time (the pace chart) rather
-// than take one total. Filtered through the SAME billedInvoiceWhere the
-// aggregate uses, so a chart built from these rows always sums back to the
-// headline figure.
-export async function listBilledInvoices(
-  organizationId: string,
-  rangeStart: Date,
-  rangeEnd: Date,
-  ownerUserId: string | null,
-): Promise<Array<{ sentAt: Date; amount: number }>> {
-  const { start, endExclusive } = etWindow(rangeStart, rangeEnd);
-  const rows = await prisma.invoice.findMany({
-    where: billedInvoiceWhere(organizationId, start, endExclusive, ownerUserId),
-    select: { sentAt: true, feeAmount: true },
-    orderBy: { sentAt: "asc" },
-  });
-  return rows
-    .filter((r): r is { sentAt: Date; feeAmount: typeof r.feeAmount } => r.sentAt != null)
-    .map((r) => ({ sentAt: r.sentAt, amount: toNumber(r.feeAmount) }));
-}
+// One deal inside Placed. `amount` is null when no fee has been entered,
+// which is a different thing from a $0 replacement.
+export type PlacedDeal = {
+  readonly id: string;
+  readonly placedAt: Date;
+  readonly amount: number | null;
+  readonly clientId: string | null;
+  readonly clientName: string | null;
+  readonly candidateId: string | null;
+  readonly candidateName: string | null;
+  readonly role: string | null;
+};
 
-// The individual PLACEMENTS behind `resolveRevenue(...).earned`, for
-// callers that need to bucket the money over time (the pace chart) rather
-// than take one total. Filtered through the SAME earnedPlacementWhere the
-// aggregate uses, so a chart built from these rows always sums back to the
-// headline figure.
+// The individual deals behind `resolveRevenue(...).earned`, for anything that
+// lists them, buckets them over time or groups them by client. Filtered
+// through the SAME earnedPlacementWhere and retainedEarnedWhere the total
+// uses, so the rows always add up to the headline.
 //
-// This replaced listBilledInvoices as the pace chart's source when earned
-// became the pacing actual (Ace 99.0) - a chart drawn from a different
-// tier than the headline would not land on the headline's number. For the
-// same reason it carries RETAINED engagements too (Ace 99.2), dated by
-// createdAt: leaving them out would put the curve below its own headline
-// by the value of every retainer in the window.
-export async function listEarnedPlacements(
+// Retained engagements are included, dated by createdAt: leaving them out
+// would put the pace curve below its own headline by the value of every
+// retainer in the window.
+export async function listPlacedDeals(
   organizationId: string,
   rangeStart: Date,
   rangeEnd: Date,
   ownerUserId: string | null,
-): Promise<Array<{ placedAt: Date; amount: number }>> {
+): Promise<PlacedDeal[]> {
   const { start, endExclusive } = etWindow(rangeStart, rangeEnd);
   const ownedClientIds = await ownedClientIdsFor(organizationId, ownerUserId);
 
   const [placements, retained] = await Promise.all([
     prisma.placement.findMany({
       where: earnedPlacementWhere(organizationId, start, endExclusive, ownerUserId),
-      select: { placedAt: true, feeTotal: true },
+      select: {
+        id: true,
+        placedAt: true,
+        feeTotal: true,
+        offerTitle: true,
+        clientId: true,
+        candidate: { select: { id: true, firstName: true, lastName: true } },
+        client: { select: { name: true } },
+        job: { select: { title: true } },
+      },
     }),
     prisma.retainedSearch.findMany({
       where: retainedEarnedWhere(organizationId, start, endExclusive, ownedClientIds),
-      select: { createdAt: true, totalAmount: true },
+      select: { id: true, createdAt: true, totalAmount: true, clientId: true },
     }),
   ]);
 
-  const events = [
-    ...placements
-      .filter((r): r is { placedAt: Date; feeTotal: typeof r.feeTotal } => r.placedAt != null)
-      .map((r) => ({ placedAt: r.placedAt, amount: toNumber(r.feeTotal) })),
-    // A retainer's "placed at" for charting purposes is when it was booked.
-    ...retained.map((r) => ({ placedAt: r.createdAt, amount: toNumber(r.totalAmount) })),
-  ];
-  events.sort((a, b) => a.placedAt.getTime() - b.placedAt.getTime());
-  return events;
+  // RetainedSearch has scalar-only FKs, so its client names are looked up.
+  const retainedClients = retained.length
+    ? await prisma.client.findMany({
+        where: {
+          organizationId,
+          id: { in: retained.flatMap((r) => (r.clientId ? [r.clientId] : [])) },
+        },
+        select: { id: true, name: true },
+      })
+    : [];
+  const clientNameById = new Map(retainedClients.map((c) => [c.id, c.name]));
+
+  const deals: PlacedDeal[] = [];
+  for (const p of placements) {
+    if (!p.placedAt) continue;
+    deals.push({
+      id: p.id,
+      placedAt: p.placedAt,
+      amount: p.feeTotal,
+      clientId: p.clientId,
+      clientName: p.client?.name ?? null,
+      candidateId: p.candidate?.id ?? null,
+      candidateName: p.candidate
+        ? [p.candidate.firstName, p.candidate.lastName].filter(Boolean).join(" ")
+        : null,
+      role: p.offerTitle?.trim() || p.job?.title?.trim() || null,
+    });
+  }
+  for (const r of retained) {
+    deals.push({
+      id: r.id,
+      placedAt: r.createdAt,
+      amount: toNumber(r.totalAmount),
+      clientId: r.clientId,
+      clientName: r.clientId ? clientNameById.get(r.clientId) ?? null : null,
+      candidateId: null,
+      candidateName: null,
+      role: "Retained search",
+    });
+  }
+  return deals.sort((a, b) => a.placedAt.getTime() - b.placedAt.getTime());
 }
 
 // The single number a REVENUE goal is paced against.

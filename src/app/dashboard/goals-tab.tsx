@@ -32,7 +32,7 @@ import {
 import { GOAL_METRIC_LABELS, GOAL_PERIOD_LABELS, HEADLINE_LIMIT } from "@/lib/goals/goal-options";
 import { prisma } from "@/lib/prisma";
 import {
-  listEarnedPlacements,
+  listPlacedDeals,
   resolveAvgDealSize,
   resolveMetric,
   resolvePlacements,
@@ -383,7 +383,7 @@ export async function GoalsTab({
   const paceChart = meterPacing
     ? await (async () => {
         const goal = meterPacing.goal;
-        const placements = await listEarnedPlacements(
+        const placements = await listPlacedDeals(
           org.id,
           goal.periodStart!,
           goal.periodEnd!,
@@ -791,8 +791,8 @@ export async function GoalsTab({
           )}
           {paceChart && meterPacing && (
             <GoalsPaceChart
-              title={`Cumulative earned · ${quarterLabel(meterPacing.goal.periodStart!)}`}
-              subtitle="Earned to date against a straight run to target."
+              title={`Cumulative placed · ${quarterLabel(meterPacing.goal.periodStart!)}`}
+              subtitle="Placed to date against a straight run to target."
               buckets={paceChart.buckets}
               target={paceChart.target}
             />
@@ -831,7 +831,7 @@ function quarterOrRangeLabel(periodStart: Date, period: string): string {
 function buildPaceBuckets(
   periodStart: Date,
   periodEnd: Date,
-  events: Array<{ placedAt: Date; amount: number }>,
+  events: Array<{ placedAt: Date; amount: number | null }>,
   target: number,
 ): PaceBucket[] {
   const totalDays = Math.max(1, utcMarkerDaysInclusive(periodStart, periodEnd));
@@ -856,7 +856,7 @@ function buildPaceBuckets(
     const bucketStartMs = startMs + startDayOffset * 86_400_000;
     const endMs = startMs + endDayOffset * 86_400_000;
     while (cursor < sorted.length && sorted[cursor].placedAt.getTime() < endMs) {
-      cumulative += sorted[cursor].amount;
+      cumulative += sorted[cursor].amount ?? 0;
       cursor += 1;
     }
     buckets.push({

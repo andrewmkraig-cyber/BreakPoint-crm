@@ -1,6 +1,7 @@
-import "server-only";
-
-import { Prisma } from "@prisma/client";
+// No "server-only" guard on purpose: every import here is a type or a pure
+// helper and prisma arrives as an argument, so the module is safe anywhere,
+// and the goals engine (which scripts and unit tests load directly) reads it.
+import type { Prisma } from "@prisma/client";
 
 import { installmentNumberFromNote, placementBillingAnchor } from "@/lib/placement-dates";
 
@@ -55,8 +56,8 @@ export type BillingEventSource = "invoice" | "installment" | "fee_total" | "refu
 export type BillingEvent = {
   // Null for retained-search events: a retained engagement is billed
   // against a Client + Job before any placement exists, so its money has no
-  // placement to hang off. Exactly one of placementId / retainedSearchId is
-  // set on every event.
+  // placement to hang off. At most one of placementId / retainedSearchId is
+  // set; a hand-written invoice has neither.
   placementId: string | null;
   retainedSearchId: string | null;
   // Always whole cents so this composes with invoices.ts which works in
@@ -276,25 +277,6 @@ export const RETAINED_INVOICE_SELECT = {
   createdAt: true,
 } as const;
 
-// The window every retained-invoice loader applies. Kept here so the
-// Billing Tower, Goal Pacing, and the Scoreboard all reach the same set.
-export function retainedInvoiceWindowWhere(
-  organizationId: string,
-  from: Date,
-  endExclusive: Date,
-) {
-  return {
-    organizationId,
-    retainedSearchId: { not: null },
-    OR: [
-      { dueDate: { gte: from, lt: endExclusive } },
-      { sentAt: { gte: from, lt: endExclusive } },
-      { paidAt: { gte: from, lt: endExclusive } },
-      { createdAt: { gte: from, lt: endExclusive } },
-    ],
-  };
-}
-
 // Expand a placement into its billing events. Branch selection is mutually
 // exclusive so consumers never double-count: a placement contributes
 // events from invoices OR installments OR feeTotal — never two of those
@@ -478,31 +460,23 @@ export function sumEventsCents(
   return total;
 }
 
-// Clubhouse Billing Tower numbers, sourced from the helper so custom-
-// terms placements without Invoice rows yet (Ethan) contribute the
-// right amount to Revenue / Outstanding / Goal Progress.
+// ---------------------------------------------------------------------
+// Billed and Collected, one definition for the whole app (2026-12-30)
+// ---------------------------------------------------------------------
+// Clubhouse, Goals, Metrics, Invoices and Wilson all read
+// getRevenueEvents, usually through resolveRevenue in goals/metrics.ts:
 //
-// Revenue        - every event (paid + unpaid) bucketed by bookedAt in
-//                  [start, end): a standard invoice on the placement's
-//                  START date, an installment on its day of the schedule
-//                  (Andrew, 2026-09-22). "Booked placement revenue for
-//                  this period" - what the recruiter earned in the window,
-//                  not just what cash hit the bank.
-// Collected      - paid events with bookedAt in [start, end). The paid
-//                  half of Revenue, so Revenue = Collected + Outstanding to
-//                  the cent. Bucketed like Revenue (by bookedAt, not
-//                  paidAt) precisely so the three tiles reconcile.
-// Outstanding    — unpaid events (sent/draft/future_draft/scheduled)
-//                  with bookedAt in [start, end). Period-bounded so
-//                  selecting Next Quarter shows the unpaid portion of
-//                  next-quarter revenue, not the all-time backlog.
-// bookedCents    — alias for revenueCents kept on the return shape so
-//                  callers wiring Goal Progress against booked revenue
-//                  don't have to refactor. Numerically identical.
+//   Billed      - every event booked in the window by bookedAt (the start
+//                 date, or an installment's own day), paid or not, less
+//                 refunds sent back in it.
+//   Collected   - money that actually arrived in the window, by the day it
+//                 was paid, less refunds sent back in it.
+//   Outstanding - the part of Billed that has not been paid yet.
 //
-// We import prisma lazily so this module can stay client-importable
-// (it's used by server actions only, but the type imports are safe
-// either way).
+// Billed and Collected answer different questions, so Collected can exceed
+// Billed: a September start paid in October is Q3 billed, Q4 collected.
+//
+// prisma is passed in so this module never imports the client itself.
 type PrismaLike = typeof import("@/lib/prisma").prisma;
 
 export type BillingSummary = {
@@ -512,7 +486,6 @@ export type BillingSummary = {
   collectedCount: number;
   outstandingCents: number;
   outstandingCount: number;
-  bookedCents: number;
 };
 
 // Who the money belongs to. Carried on each event so the Billing Tower
@@ -542,126 +515,155 @@ const BILLING_PLACEMENT_SELECT = {
   job: { select: { title: true } },
 } as const;
 
-// ONE loader behind both the Billing Tower totals and the Revenue /
-// Outstanding drill-downs. Same placement set, same window predicate, so
-// a popup's row list can never disagree with the number that opened it —
-// if this filter changes, both surfaces change together.
-//
-// Pulls every placement that COULD have an event landing in [start, end) —
-// a 12-month lookback, kept wide so installments anchored to a placement
-// that started up to a year before the window are still picked up.
-// Per-event bucketing below does the precise filtering.
-async function loadBillingEventsInWindow(
-  organizationId: string,
-  start: Date,
-  endExclusive: Date,
-  prisma: PrismaLike,
-): Promise<BillingEventWithPlacement[]> {
-  const aYearBeforeStart = new Date(start.getTime() - 365 * MS_PER_DAY);
-  const placements = await prisma.placement.findMany({
-    where: {
-      organizationId,
-      stage: { in: ["offer", "pending_start", "hired"] },
-      OR: [
-        { expectedStartDate: { gte: aYearBeforeStart, lt: endExclusive } },
-        { placedAt: { gte: aYearBeforeStart, lt: endExclusive } },
-        { startConfirmedAt: { gte: aYearBeforeStart, lt: endExclusive } },
-        // A refund can land long after the start; make sure the row is
-        // loaded so its negative event can fall inside this window.
-        { refundedAt: { gte: aYearBeforeStart, lt: endExclusive } },
-      ],
-    },
-    select: BILLING_PLACEMENT_SELECT,
-  });
+// The calendar day an event belongs to, as a UTC-midnight marker - the same
+// form the goals engine's rangeStart / rangeEnd use. Start dates and refund
+// dates are stored date-only at UTC midnight and are read in UTC; anything
+// carrying a time of day (a payment stamp) is a real instant and is read in
+// Eastern. Comparing markers keeps an October 1 start in Q4 and an 8pm
+// September 30 payment in Q3, whatever clock the server runs on.
+const ET_DAY_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+});
 
-  // Retained invoices are loaded directly, NOT through Placement. A retained
-  // engagement is billed before any candidate exists, so a placement-rooted
-  // query can never reach it — that is exactly how this money used to vanish
-  // from Revenue, Outstanding, Goal Progress, and both drill-downs.
-  //
-  // The window is deliberately wide (same 12-month lookback as placements)
-  // because per-event bucketing below does the precise filtering. Status
-  // gating is identical: VOID is dropped by invoiceToEvent, everything else
-  // counts on the same terms as a placement invoice.
-  const retainedInvoices = await prisma.invoice.findMany({
-    where: retainedInvoiceWindowWhere(
-      organizationId,
-      aYearBeforeStart,
-      endExclusive,
+export function billingDayMarker(d: Date): number {
+  if (d.getTime() % MS_PER_DAY === 0) return d.getTime();
+  const parts = ET_DAY_FMT.formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return Date.UTC(get("year"), get("month") - 1, get("day"));
+}
+
+// Splits events into the two windows. Pure, so the rule is unit-testable.
+export function windowRevenueEvents<T extends BillingEvent>(
+  events: ReadonlyArray<T>,
+  rangeStart: Date,
+  rangeEnd: Date,
+): { billed: T[]; collected: T[] } {
+  const inWindow = (d: Date) => {
+    const day = billingDayMarker(d);
+    return day >= rangeStart.getTime() && day <= rangeEnd.getTime();
+  };
+  return {
+    billed: events.filter((e) => inWindow(e.bookedAt)),
+    collected: events.filter(
+      (e) => e.status === "paid" && inWindow(e.paidAt ?? e.scheduledAt),
     ),
-    select: {
-      ...RETAINED_INVOICE_SELECT,
-      roleTitle: true,
-      client: { select: { id: true, name: true } },
-    },
-  });
+  };
+}
+
+// Everything billed and everything collected between two inclusive UTC
+// calendar-date markers (goalsPeriod() produces them), each event carrying
+// the deal behind it. Totals and drill-down lists both come from here, so a
+// list always adds up to the number that opened it.
+//
+// The database filter is deliberately wide (a year back from the window, so
+// installments anchored to an earlier start are picked up, and a day either
+// side for time zones). windowRevenueEvents does the exact bucketing.
+export async function getRevenueEvents(
+  organizationId: string,
+  rangeStart: Date,
+  rangeEnd: Date,
+  prisma: PrismaLike,
+  ownerUserId: string | null = null,
+): Promise<{
+  billed: BillingEventWithPlacement[];
+  collected: BillingEventWithPlacement[];
+}> {
+  const from = new Date(rangeStart.getTime() - 366 * MS_PER_DAY);
+  const to = new Date(rangeEnd.getTime() + 2 * MS_PER_DAY);
+  const inReach = { gte: from, lt: to };
+  const ownerScope = ownerUserId ? { client: { ownerId: ownerUserId } } : {};
+
+  const [placements, looseInvoices] = await Promise.all([
+    prisma.placement.findMany({
+      where: {
+        organizationId,
+        stage: { in: ["offer", "pending_start", "hired"] },
+        ...ownerScope,
+        OR: [
+          { expectedStartDate: inReach },
+          { placedAt: inReach },
+          { startConfirmedAt: inReach },
+          // Money can move long after the start: a late refund or a late
+          // payment still has to load the deal it belongs to.
+          { refundedAt: inReach },
+          { invoices: { some: { paidAt: inReach } } },
+        ],
+      },
+      select: BILLING_PLACEMENT_SELECT,
+    }),
+    // Invoices with no placement behind them, which a placement query can
+    // never reach: retained searches (billed before a candidate exists) and
+    // hand-written invoices. Hand-written ones count once they are sent.
+    prisma.invoice.findMany({
+      where: {
+        organizationId,
+        placementId: null,
+        ...ownerScope,
+        AND: [
+          {
+            OR: [
+              { retainedSearchId: { not: null } },
+              { status: { in: ["SENT", "PAID"] } },
+            ],
+          },
+          {
+            OR: [
+              { dueDate: inReach },
+              { sentAt: inReach },
+              { paidAt: inReach },
+              { createdAt: inReach },
+            ],
+          },
+        ],
+      },
+      select: {
+        ...RETAINED_INVOICE_SELECT,
+        roleTitle: true,
+        candidate: { select: { id: true, firstName: true, lastName: true } },
+        client: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
 
   const events: BillingEventWithPlacement[] = [];
-
-  for (const inv of retainedInvoices) {
-    if (!inv.retainedSearchId) continue;
-    // A retained engagement has no candidate, so the drill-down row names
-    // the client and the role being searched instead.
-    const ref: BillingPlacementRef = {
-      id: inv.retainedSearchId,
-      candidateRfId: null,
-      candidate: null,
-      client: inv.client,
-      job: inv.roleTitle ? { title: inv.roleTitle } : null,
-    };
-    for (const e of expandRetainedInvoiceEvents([inv])) {
-      if (e.bookedAt < start || e.bookedAt >= endExclusive) continue;
-      events.push({ ...e, placement: ref });
-    }
+  for (const inv of looseInvoices) {
+    const event = invoiceToEvent(inv, {
+      placementId: null,
+      retainedSearchId: inv.retainedSearchId,
+      bookedAt: null,
+    });
+    if (!event) continue;
+    events.push({
+      ...event,
+      placement: {
+        id: inv.retainedSearchId ?? inv.id,
+        candidateRfId: null,
+        candidate: inv.candidate,
+        client: inv.client,
+        job: inv.roleTitle ? { title: inv.roleTitle } : null,
+      },
+    });
   }
-
   for (const p of placements) {
-    const ref: BillingPlacementRef = {
+    const placement: BillingPlacementRef = {
       id: p.id,
       candidateRfId: p.candidateRfId,
       candidate: p.candidate,
       client: p.client,
       job: p.job,
     };
-    // Windowed on bookedAt (start date, or the installment's day), so the
-    // tower and its drill-downs put a deal in the quarter it started
-    // regardless of the client's payment terms.
-    for (const e of expandPlacementBillingEvents(p as PlacementForBilling)) {
-      if (e.bookedAt < start || e.bookedAt >= endExclusive) continue;
-      events.push({ ...e, placement: ref });
+    for (const e of expandPlacementBillingEvents(p)) {
+      events.push({ ...e, placement });
     }
   }
-  return events;
+  return windowRevenueEvents(events, rangeStart, rangeEnd);
 }
 
-// Every billing event landing in [start, end), with its placement attached.
-// Backs the Billing Tower Revenue / Collected / Outstanding drill-downs:
-// Revenue is this whole list, Collected is the `status === "paid"` subset and
-// Outstanding is the `status !== "paid"` subset - exactly the split
-// getBillingSummaryForRange totals below.
-export async function getBillingEventsForRange(
-  organizationId: string,
-  start: Date,
-  endExclusive: Date,
-  prisma: PrismaLike,
-): Promise<BillingEventWithPlacement[]> {
-  return loadBillingEventsInWindow(organizationId, start, endExclusive, prisma);
-}
-
-// Generalized period-bounded totals.
-export async function getBillingSummaryForRange(
-  organizationId: string,
-  start: Date,
-  endExclusive: Date,
-  prisma: PrismaLike,
-): Promise<BillingSummary> {
-  const events = await loadBillingEventsInWindow(
-    organizationId,
-    start,
-    endExclusive,
-    prisma,
-  );
-  return summarizeBillingEvents(events);
+export function sumEventCents(events: ReadonlyArray<BillingEvent>): number {
+  return events.reduce((s, e) => s + e.amountCents, 0);
 }
 
 // Pure fold over a window's events into the Billing Tower's three tiles.
@@ -702,22 +704,5 @@ export function summarizeBillingEvents(events: BillingEvent[]): BillingSummary {
     collectedCount,
     outstandingCents,
     outstandingCount,
-    // bookedCents kept as an alias for revenueCents — older callers
-    // (my-dashboard's Goal Progress math) reference this field name.
-    bookedCents: revenueCents,
   };
-}
-
-// Backward-compat wrapper. Computes the current-quarter window in
-// local time (matching the periodRange("THIS_QUARTER") shape) and
-// delegates to the period-bounded variant.
-export async function getCurrentQuarterBillingSummary(
-  organizationId: string,
-  now: Date,
-  prisma: PrismaLike,
-): Promise<BillingSummary> {
-  const qIndex = Math.floor(now.getMonth() / 3);
-  const qStart = new Date(now.getFullYear(), qIndex * 3, 1);
-  const qEnd = new Date(now.getFullYear(), qIndex * 3 + 3, 1);
-  return getBillingSummaryForRange(organizationId, qStart, qEnd, prisma);
 }

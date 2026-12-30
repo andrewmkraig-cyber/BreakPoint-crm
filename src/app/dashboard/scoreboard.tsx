@@ -20,13 +20,13 @@ import {
 import { TimeRangeTabs } from "@/components/ui/time-range-selector";
 import {
   DEFAULT_TIME_RANGE,
-  timeRange,
   timeRangeChrome,
   type TimeRangeSelection,
 } from "@/lib/time-range";
 import { getCurrentOrg } from "@/lib/auth/getCurrentOrg";
 import { getPeriodJumpOptions } from "@/lib/billing-period-options";
 import { GoalPacingCard, getGoalPacingData } from "@/app/dashboard/goal-pacing";
+import { goalsPeriod } from "@/app/dashboard/goals-period";
 import { AverageDealSizePanel } from "@/components/finances/revenue-cards";
 
 // Top-level Scoreboard server component. Real Neon data only; sections
@@ -39,7 +39,7 @@ export async function Scoreboard({
   selection?: TimeRangeSelection;
 } = {}) {
   const org = await getCurrentOrg();
-  const range = timeRange(selection);
+  const range = goalsPeriod(selection);
   const { eyebrow: periodEyebrow, rangeLabel: periodLabel } =
     timeRangeChrome(selection);
   const jumpOptions = await getPeriodJumpOptions(org.id);
@@ -341,7 +341,7 @@ function CashForecastCard({ cash }: { cash: Cash }) {
   // four lines compare visually instead of all reading full-width.
   const maxAmount = Math.max(
     cash.pendingInvoicesUsd,
-    cash.billedUsd,
+    cash.awaitingPaymentUsd,
     cash.collectedUsd,
     0,
   );
@@ -361,16 +361,16 @@ function CashForecastCard({ cash }: { cash: Cash }) {
           accent="bg-court-brand"
         />
         <ForecastRow
-          label="Billed"
-          amount={cash.billedUsd > 0 ? formatMoneyShort(cash.billedUsd) : "—"}
-          hint="Invoices sent this quarter (not yet paid)"
-          pct={widthPct(cash.billedUsd)}
+          label="Awaiting Payment"
+          amount={cash.awaitingPaymentUsd > 0 ? formatMoneyShort(cash.awaitingPaymentUsd) : "—"}
+          hint="Invoices sent and due this period, not yet paid"
+          pct={widthPct(cash.awaitingPaymentUsd)}
           accent="bg-court-brand/40"
         />
         <ForecastRow
           label="Collected"
           amount={cash.collectedUsd > 0 ? formatMoneyShort(cash.collectedUsd) : "—"}
-          hint="Invoices marked paid this quarter"
+          hint="Cash received this period"
           pct={widthPct(cash.collectedUsd)}
           accent="bg-court-brand-dark/60"
         />

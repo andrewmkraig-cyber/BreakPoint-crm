@@ -13,7 +13,7 @@ import type { CumulativePacing } from "@/lib/goals/pacing";
 // accumulating, so "percent toward target" is a meaningless number for one -
 // AVG_DEAL_SIZE keeps its list-row treatment (see goals-list-panel.tsx).
 
-// One drawn band. Revenue passes three (earned / billed / collected) and
+// One drawn band. Revenue passes three (placed / billed / collected) and
 // they are NESTED, not stacked: the same money at three stages, so widths
 // are absolute percentages of the scale rather than deltas.
 export type MeterTier = {
@@ -76,9 +76,6 @@ export function GoalMeter({
   // no target, percentage, bar/segments, chip, expected/gap/projected, or
   // revenue tier legend. Default false leaves every other caller unchanged.
   actualsOnly = false,
-  // Rendered under the figures. Revenue uses it for the
-  // billed-exceeds-earned notice.
-  footnote,
 }: {
   // The metric name (Revenue / Signed Clients / Placements) - the card
   // title, the largest text in the header.
@@ -95,7 +92,6 @@ export function GoalMeter({
   focus?: "percent" | "value";
   showDaysRemaining?: boolean;
   actualsOnly?: boolean;
-  footnote?: React.ReactNode;
 }) {
   const { target, actual } = pacing;
 
@@ -233,7 +229,6 @@ export function GoalMeter({
       </dl>
       )}
 
-      {!actualsOnly && footnote}
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { getBillingEventsForRange } from "@/lib/billing-events";
+import { getRevenueEvents } from "@/lib/billing-events";
 import {
   LIFETIME_END,
   LIFETIME_START,
@@ -18,7 +18,7 @@ import {
 export async function getBillingPeriodBounds(
   organizationId: string,
 ): Promise<{ earliest: Date; latest: Date } | null> {
-  const events = await getBillingEventsForRange(
+  const { billed: events } = await getRevenueEvents(
     organizationId,
     LIFETIME_START,
     LIFETIME_END,
