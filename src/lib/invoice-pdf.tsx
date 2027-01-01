@@ -1,7 +1,7 @@
 // Server-only PDF invoice template rendered with @react-pdf/renderer.
 // One-page US Letter, BreakPoint Talent branded. Charcoal + cream + a
 // single brand-green hairline rule under the header. No payment URLs,
-// no QR code - ACH/Wire/Check details live in a cream panel two-thirds
+// no QR code - ACH/Wire details live in a cream panel two-thirds
 // of the way down the page.
 //
 // Visual order top → bottom:
@@ -11,7 +11,9 @@
 //   Placement Summary   · candidate / role / start / fee details
 //   Services table      · single line item with rate × qty = amount
 //   Totals              · right-aligned subtotal + amount due
-//   Payment Instructions· three columns: ACH/Wire · Check · EIN (9pt)
+//   Payment Instructions· two columns: ACH/Wire · EIN (9pt). The Check
+//                         column was removed 2027-01-01: BreakPoint no
+//                         longer accepts checks.
 //   Note (optional)     · small muted "Note: …" line if invoice.notes set
 //   Footer              · bottom-left grey "Kraig Talent LLC dba BreakPoint Talent"
 //
@@ -250,8 +252,8 @@ const styles = StyleSheet.create({
   totalDueLabel: { fontSize: 12, color: INK, fontFamily: "Helvetica-Bold" },
   totalDueValue: { fontSize: 14, color: INK, fontFamily: "Helvetica-Bold" },
   // --- Payment Instructions ---
-  // Tightened cream panel: three evenly-spaced columns with ACH/Wire
-  // widened so the bank name can sit on one line.
+  // Tightened cream panel: ACH/Wire, then EIN. ACH/Wire is wide so the
+  // bank name can sit on one line.
   payment: {
     marginTop: 12,
     padding: 10,
@@ -266,9 +268,8 @@ const styles = StyleSheet.create({
   },
   paymentCols: { flexDirection: "row", gap: 18, alignItems: "flex-start" },
   paymentCol: { flexDirection: "column" },
-  paymentAchCol: { width: "44%" },
-  paymentCheckCol: { width: "34%" },
-  paymentEinCol: { width: "14%" },
+  paymentAchCol: { width: "60%" },
+  paymentEinCol: { width: "20%" },
   paymentHeader: {
     fontSize: 7.5,
     color: BRAND_GREEN_DARK,
@@ -292,12 +293,6 @@ const styles = StyleSheet.create({
     color: INK,
   },
   paymentLine: { fontSize: 8.8, color: INK_700, marginBottom: 1 },
-  paymentLineBold: {
-    fontSize: 8.8,
-    color: INK,
-    fontFamily: "Helvetica-Bold",
-    marginBottom: 1,
-  },
   // --- Optional Note line (renders below Payment Instructions when
   // clientNote is populated). Small muted single-line label + body
   // so a short memo can ride along without crowding the page chrome.
@@ -717,24 +712,6 @@ export function InvoicePdfDocument(props: InvoicePdfInput) {
                   `SWIFT: ${billing.bankSwift}`,
                 )
               : null,
-          ),
-          createElement(
-            View,
-            { style: [styles.paymentCol, styles.paymentCheckCol] },
-            createElement(Text, { style: styles.paymentHeader }, "CHECK"),
-            createElement(
-              Text,
-              { style: styles.paymentLine },
-              "Payable to:",
-            ),
-            createElement(
-              Text,
-              { style: styles.paymentLineBold },
-              billing.checkPayableTo || billing.companyName,
-            ),
-            ...billing.checkMailingAddress
-              .split("\n")
-              .map((line) => createElement(Text, { style: styles.paymentLine }, line)),
           ),
           createElement(
             View,

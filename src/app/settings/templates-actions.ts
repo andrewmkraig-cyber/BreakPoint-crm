@@ -368,7 +368,7 @@ const CONFIRMED_START_INVOICE_DEFAULT = {
     "[Greeting]\n\n" +
     "Congratulations again on bringing [Candidate Full Name] onto the team as [Job Title].\n\n" +
     "Attached is the invoice for the placement fee, with a start date of [Start Date].\n\n" +
-    "ACH, wire, and check details are inside the PDF. If anything looks off or you need a different billing contact on file, just reply here and we'll sort it out.\n\n" +
+    "ACH and wire details are inside the PDF. If anything looks off or you need a different billing contact on file, just reply here and we'll sort it out.\n\n" +
     "We appreciate you trusting [Client Company Name] with this search, and we hope to continue to support your hiring needs in the future.\n\n" +
     "Best,",
 } as const;

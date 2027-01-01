@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Loader2, Save } from "lucide-react";
 
 import type { BillingSettings } from "@/lib/billing-settings";
+import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 
 import { saveBillingSettingsAction } from "./actions";
@@ -41,11 +42,6 @@ const BANK_FIELDS: FieldDef[] = [
   { key: "bankSwift", label: "SWIFT (optional)" },
 ];
 
-const CHECK_FIELDS: FieldDef[] = [
-  { key: "checkPayableTo", label: "Make checks payable to" },
-  { key: "checkMailingAddress", label: "Check mailing address", type: "textarea" },
-];
-
 export function BillingSettingsForm({ initial }: { initial: BillingSettings }) {
   const [values, setValues] = useState<BillingSettings>(initial);
   const [isPending, startTransition] = useTransition();
@@ -72,18 +68,12 @@ export function BillingSettingsForm({ initial }: { initial: BillingSettings }) {
     <div className="flex flex-col gap-7">
       <FieldGroup title="Company identity" fields={COMPANY_FIELDS} values={values} update={update} />
       <FieldGroup title="ACH / Wire" fields={BANK_FIELDS} values={values} update={update} />
-      <FieldGroup title="Check" fields={CHECK_FIELDS} values={values} update={update} />
 
       <div className="flex items-center gap-3 border-t border-court-border pt-5">
-        <button
-          type="button"
-          disabled={isPending}
-          onClick={save}
-          className="inline-flex items-center gap-1.5 rounded-md border border-court-brand bg-court-brand-tint px-3 py-1.5 text-xs font-semibold text-court-brand-dark shadow-sm transition hover:bg-court-brand/25 disabled:opacity-60"
-        >
+        <Button type="button" variant="primary" size="sm" disabled={isPending} onClick={save}>
           {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           Save
-        </button>
+        </Button>
         {savedAt ? (
           <span className="text-[11px] text-court-fg-muted">
             Saved at {savedAt.toLocaleTimeString()}

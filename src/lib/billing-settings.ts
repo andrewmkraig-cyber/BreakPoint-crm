@@ -23,8 +23,6 @@ export type BillingSettings = {
   bankRouting: string;
   bankAccount: string;
   bankSwift: string;
-  checkPayableTo: string;
-  checkMailingAddress: string;
 };
 
 export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
@@ -43,8 +41,6 @@ export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
   bankRouting: "",
   bankAccount: "",
   bankSwift: "",
-  checkPayableTo: "Kraig Talent LLC",
-  checkMailingAddress: "5074 Hidden Creek Circle\nSolon, OH 44139",
 };
 
 function normalize(raw: unknown): BillingSettings {

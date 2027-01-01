@@ -503,7 +503,7 @@ export function InvoiceDetail(props: InvoiceDetailProps) {
         props.isRetained
           ? `Attached is invoice ${props.invoiceNumber} for the retained search fee${feeOfClause}. Payment is due ${dueLabel}.`
           : `Attached is invoice ${props.invoiceNumber} for the placement fee${feeOfClause}, with a start date of ${startLabel}. Payment is due ${dueLabel}.`,
-        `ACH, wire, and check details are inside the PDF. Please reference ${props.invoiceNumber} on payment. If anything looks off or you need a different billing contact on file, just reply here and we'll sort it out.`,
+        `ACH and wire details are inside the PDF. Please reference ${props.invoiceNumber} on payment. If anything looks off or you need a different billing contact on file, just reply here and we'll sort it out.`,
         `We appreciate you trusting ${props.billingCompanyName} with this search, and we hope to continue to support your hiring needs in the future.`,
         // No text sign-off here: the single branded sign-off (name/title/logo)
         // is supplied by withSignature at true send only (Ace 78.0), de-duped
