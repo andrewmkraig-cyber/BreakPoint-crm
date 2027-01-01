@@ -1,8 +1,21 @@
 # ACE_STATE.md
-Last updated: 2026-12-30 · Ace 104.0
-Current Version: Ace 104.0
-Last Shipped: 2026-12-30
+Last updated: 2027-01-01 · Ace 104.1
+Current Version: Ace 104.1
+Last Shipped: 2027-01-01
 Live at: ace.breakpointtalent.com
+
+## What Shipped in Ace 104.1 - invoices no longer offer payment by check (2027-01-01)
+
+One code commit (`8d8f746`), no schema migration. Andrew: "change the breakpoint invoicing to remove the check option". Step 0 held at 3 / 10 / 87.
+
+- **Invoice PDF** (`src/lib/invoice-pdf.tsx`): the Check column is gone. Payment Instructions is now two columns, ACH / Wire and EIN.
+- **Billing settings** (`src/app/settings/billing/form.tsx`, `src/lib/billing-settings.ts`): the Check group and the `checkPayableTo` / `checkMailingAddress` fields are removed. Any old values still sitting in the `app.billing` JSON are ignored by `normalize`. The Save button moved to the shared `Button` and the file left the raw-button baseline.
+- **Invoice email wording**: the hardcoded fallback in `invoices/[id]/invoice-detail.tsx` and the seeded default in `settings/templates-actions.ts` now read "ACH and wire details are inside the PDF."
+- **Unchanged on purpose**: `InvoicePaymentMethod` keeps `CHECK`, and Mark Paid still offers Check, so history stays intact and a check that arrives anyway can be recorded. Sent and paid invoices are not regenerated.
+
+**Verified** by a sample PDF render read by eye and by the Vercel preview build of the branch (full `npm run build`) going green before the fast-forward to main. `npm run build` could not run in the cloud workspace that made the change: `binaries.prisma.sh` is blocked there, so `prisma generate` fails. The consolidated docs were not read in full at session start (ACE_STATE.md is too large for one pass); ACE_RULES.md was read in full and every invoicing section of the other three.
+
+**Open after this ship:** the live "Invoice Email" template row in prod still says "ACH, wire, and check details". Edit it in Settings, Templates (delete ", and check"). The DocuSign fee agreement was not reviewed for check wording.
 
 ## What Shipped in Ace 104.0 - one revenue number, live job counts, Eastern calendar, CPA and pay autofill (2026-12-30)
 

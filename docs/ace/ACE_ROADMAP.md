@@ -1,7 +1,10 @@
 # Ace Roadmap
-Last updated: 2026-12-30 · Ace 104.0
+Last updated: 2027-01-01 · Ace 104.1
 
 ## Active Build Sequence
+
+### DONE (Ace 104.1, 2027-01-01)
+- ~~**Remove the check payment option from invoicing**~~ DONE (`8d8f746`) - PDF Check column, Billing settings Check fields and the invoice email wording. Mark Paid by Check kept for history. Still open: edit the live "Invoice Email" template row in Settings, Templates, and review the DocuSign fee agreement for check wording.
 
 ### DONE (Ace 104.0, 2026-12-30)
 Full detail in ACE_STATE.md. One revenue number on every screen, live job counts, Eastern calendar, CPA and pay autofill. From the same review, Andrew declined: fee required on every placement, Today queue, team board, ranking jobs by fee, blocking submittals without an agreement, automation alerts.
